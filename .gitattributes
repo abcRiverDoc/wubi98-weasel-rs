@@ -1,3 +1,0 @@
-# GitHub Linguist: 旧版 C++ 参考工程与第三方 WTL 头文件不参与语言占比统计
-# 实际构建链为 Rust（src/rime-next、src/weasel-rs 等）
-src/weasel/** linguist-vendored

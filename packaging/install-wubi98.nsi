@@ -1,4 +1,4 @@
-; weasel installation script
+﻿; weasel installation script
 !include FileFunc.nsh
 !include LogicLib.nsh
 !include MUI2.nsh
@@ -52,7 +52,7 @@ OutFile "..\out\wubi98-weasel-ai.exe"
   !endif
 !endif
 
-VIProductVersion "1.0.0"
+VIProductVersion "1.0.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "五笔98"
 VIAddVersionKey /LANG=2052 "Comments" "Powered by RIME | 中州韻輸入法引擎"
 VIAddVersionKey /LANG=2052 "CompanyName" "式恕堂"
@@ -60,7 +60,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyleft RIME Developers"
 VIAddVersionKey /LANG=2052 "FileDescription" "五笔98输入法"
 VIAddVersionKey /LANG=2052 "FileVersion" "${WEASEL_VERSION}.${WEASEL_BUILD}.0.0"
 
-!define MUI_ICON weasel.ico
+!define MUI_ICON data\icons\wubi.ico
 SetCompressor /SOLID lzma
 
 
@@ -452,7 +452,6 @@ program_files:
   File "7-zip-license.txt"
   File "7z.dll"
   ; 2026-11-28：一键诊断与修复脚本（借鉴 OpenIme 的 repair_ime.bat）
-  File "修复输入法-管理员.bat"
   ; 2026-11-28：候选窗独立渲染进程（WEASEL_CAND_HOST=1 时启用）
   ; 只装 64 位渲染进程（2026-11-28 08:44 用户定案：32 位宿主走进程内渲染）
   ; 2026-11-28 22:02 装机实测修复：candhost64.exe 是**常驻进程**，打字时正被占用，
@@ -467,7 +466,6 @@ program_files:
   File "stop_service.bat"
   ; 2026-11-24：Rust TSF 接管后的**一键回退脚本**。
   ; 万一 Rust 版加载失败导致打不出中文，右键以管理员运行它即可改回 C++ 版。
-  File "revert_to_cpp.bat"
   ; 2026-11-24：Rust 版 TSF（阶段 A：注册 + 激活 + 按键转发 + 上屏）。
   ; **独立文件名，不替换现有 weaselx64.dll** —— 靠注册表 InprocServer32 指向切换。
   ;
@@ -534,7 +532,6 @@ program_files:
   CreateDirectory "$APPDATA\ferrite"
   SetOutPath "$APPDATA\ferrite"
   SetOverwrite on
-  File "portable\config.json"
   SetOutPath $INSTDIR
   ; 2026-11-16（回退）：恢复四个独立 GUI 程序。
   ; 四合一 CLI 版功能覆盖不足，且右键菜单全部指向同一个 exe，用户明确要求还原。
@@ -554,7 +551,6 @@ program_files:
   ; 2026-11-12：**不再随包携带自动更新器**。WeaselUpdate/WinSparkle 会去远端
   ; 下载并替换 rime.dll / weaselx64.dll，是"装完变回旧件、五件套混批"的直接来源。
   ; 自定义构建必须永不自更新；升级时还要主动删掉旧版残留（见下面 Delete）。
-  File "源码更新说明.txt"
   ; rime.dll 也走硬替换（同样可能被残留的 WeaselServer/Deployer 占用）。
   !insertmacro HardReplace "rime.dll"
   ; 2026-11-18：Rust 核心（候选覆盖引擎等）。**不列入四文件铁律** ——
@@ -569,7 +565,6 @@ program_files:
   File "CORE_FILES.md5"
   File "check_install.bat"
   ; 2026-11-17：重启后补完四文件替换（仅当安装时登记失败才会被 RunOnce 调用）。
-  File "replace_core.bat"
   ; 运行时预设（default / weasel / key_bindings / symbols / essay.txt /
   ; opencc / lua / fonts / icons / bin …）。
   SetOutPath $INSTDIR\data
@@ -596,7 +591,6 @@ program_files:
   ; `dict_query.json` 里写的是相对路径 `dicts/...`；WeaselDictQuery 与
   ; WeaselServer 的工作目录都在程序目录，相对路径据此解析。
   SetOutPath $INSTDIR\dicts
-  File /r "payload\userdir\dicts\*.*"
   SetOutPath $INSTDIR
 
   ; 方案 + 词库源播进用户目录（唯一副本）。
@@ -670,10 +664,8 @@ program_files:
   SetShellVarContext current
   SetOutPath "$DESKTOP"
   SetOverwrite on
-  File "..\src\assets\fonts\FZSJ-GUSXS.TTF"
   File "字体安装说明.txt"
   SetOutPath $INSTDIR
-  DetailPrint "字体已放到桌面：FZSJ-GUSXS.TTF（右键→安装即可）"
 
   ; ============================================================
   ; 888-fix15/16 AI-BUNDLE：AI 补全运行时 + 模型打进包，新机器装完直接用。

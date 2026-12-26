@@ -1591,7 +1591,7 @@ void RimeWithWeaselHandler::_GetCandidateInfo(CandidateInfo& cinfo,
   // 当前编码：新增词（Action::Add）靠它挂到对应编码下。
   //
   // 取 ctx.input（用户实际敲进去的键）而不是 preedit：
-  // 有些方案（大貓就是这样）在满码时把 preedit 显示成候选词，例如 preedit 变成
+  // 有些方案（标准98五笔就是这样）在满码时把 preedit 显示成候选词，例如 preedit 变成
   // "沽名市誉"，从中过滤字母得到空串，新增词就永远挂不上去了 ——
   // 表现就是「加词成功但打不出来」。input 始终是 iqyi。
   std::string code;

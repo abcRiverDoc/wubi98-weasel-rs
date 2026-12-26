@@ -128,7 +128,7 @@ config_open / config_get_* / schema_open / create_session / select_schema，
 --------------------------------------------------------------------------
 1) 空格键 → 输入法卡死（100% CPU，之后所有调用无响应）
 
-   大貓方案自带 `{send: space, accept: space, when: has_menu}` 这类**自指绑定**。
+   标准98五笔方案自带 `{send: space, accept: space, when: has_menu}` 这类**自指绑定**。
    官方 librime 用 `KeyBinder::redirecting_` 在**同步递归转发全程**置位挡住它。
    本实现把转发改成了排队重放，那个瞬时标志在重放阶段早已复位 →
    空格投回队列又被自己命中 → 无限循环，同时一直占着 c_api 的全局锁。

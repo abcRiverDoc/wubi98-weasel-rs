@@ -354,10 +354,10 @@ static int QingjianGroupedHeight(int count,
 }
 
 // QingjianPhoneSplit (2026-11-10): 11 位数字候选按 3/4/4 固定分段,
-// 例如 15516708305 -> "155" / "1670" / "8305"。只在 sphere 分组档的
+// 例如 00000000000 -> "000" / "0000" / "0000"。只在 sphere 分组档的
 // 显示层切分, 上屏仍是完整号码, 不动词库 / schema / 提交行为。
 // 2026-11-10 21:10: 允许数字之间夹空格 / 连字符 (用户常见写法), 只抽数字
-// 判定, 避免 "155 1670 8305" 这类候选退化成按宽度乱断的一行或 1+3 断法。
+// 判定, 避免 "000 0000 0000" 这类候选退化成按宽度乱断的一行或 1+3 断法。
 static bool QingjianPhoneDigits(const std::wstring& s, std::wstring* digits) {
   digits->clear();
   for (wchar_t c : s) {

@@ -25,6 +25,6 @@ bench/build_rust_engine.sh     新增：TEMP/TMP 重定向的 MSVC 安全构建
 ------------------------------------------------
 bash bench/prepack_check.sh → 6/6 PASSED
   * ABI 105 槽位零 NULL
-  * 默认方案 wubi98_ci / 大貓，五笔 wq 出 3 候选并可上屏
+  * 默认方案 wubi98_ci / 标准98五笔，五笔 wq 出 3 候选并可上屏
   * 四条上屏路径全部 UP-SCREEN OK，无 HANG
   * select_labels 非 NULL，候选序号按显示位置编号

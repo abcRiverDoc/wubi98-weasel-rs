@@ -277,24 +277,24 @@ mod tests {
 
     /// **回归（2026-11-25）**：电话、邮箱这类超长候选必须能解析。
     ///
-    /// 用户私有词库：`jnyt → 电话 / 15083155686`，`mbts → 邮箱 / <作者邮箱>`。
+    /// 示例词库：`jnyt → 电话 / 00000000000`，`mbts → 邮箱 / <占位邮箱>`。
     /// 旧实现 `1..=8` 长度上限 + 排除纯数字，把它们全丢了。
     #[test]
     fn long_candidates_parse() {
         let raw = "22 serialization::archive 20 0 0 0 0 0 0 0 0 4 \
-                   0 0 0 2 电话 0 0 0 0 11 15083155686 0 0 \
-                   0 0 2 邮箱 0 0 0 0 18 <作者邮箱> 0 0";
+                   0 0 0 2 电话 0 0 0 0 11 00000000000 0 0 \
+                   0 0 2 邮箱 0 0 0 0 18 <占位邮箱> 0 0";
         let got: Vec<String> = parse_candidates(raw)
             .iter()
             .map(|c| c.text.clone())
             .collect();
         assert!(got.contains(&"电话".to_string()), "电话 丢了: {got:?}");
         assert!(
-            got.contains(&"15083155686".to_string()),
+            got.contains(&"00000000000".to_string()),
             "电话号 丢了: {got:?}"
         );
         assert!(
-            got.contains(&"<作者邮箱>".to_string()),
+            got.contains(&"<占位邮箱>".to_string()),
             "邮箱 丢了: {got:?}"
         );
     }
@@ -330,8 +330,8 @@ mod debug_parse {
     #[test]
     fn trace_long() {
         let raw = "22 serialization::archive 20 0 0 0 0 0 1 0 0 2 \
-                   0 0 2 电话 0 0 0 0 11 15083155686 0 0 \
-                   0 0 2 邮箱 0 0 0 0 18 <作者邮箱> 0 0";
+                   0 0 2 电话 0 0 0 0 11 00000000000 0 0 \
+                   0 0 2 邮箱 0 0 0 0 18 <占位邮箱> 0 0";
         let tokens: Vec<&str> = raw.split_whitespace().collect();
         println!("token 总数 {}", tokens.len());
         for (i, t) in tokens.iter().enumerate().skip(8) {

@@ -3079,10 +3079,10 @@ bool DoAdd(const Params& p,
 // 词典查询（Ctrl+/）
 // ---------------------------------------------------------------------------
 //
-// 用任意多个 SQLite 词典库（比如极点汉语词典的 .db）查当前高亮的候选。
+// 用任意多个 SQLite 词典库（比如用户自备的 SQLite 词典 .db）查当前高亮的候选。
 // 各家库的表结构都不一样，所以不写死列名：运行时枚举表，挑一个「词条列」，
 // 其余列当释义拼出来。配置在 %APPDATA%\Rime\dict_query.json：
-//   { "dbs": ["D:\\dict\\极点汉语词典.db", "D:\\dict\\成语.db"] }
+//   { "dbs": ["D:\\dict\\用户自备词典.db", "D:\\dict\\成语.db"] }
 
 namespace {
 
@@ -3167,7 +3167,7 @@ void QueryOneDb(const std::string& u8_path,
                 const std::string& word,
                 std::vector<std::wstring>& lines,
                 size_t max_lines) {
-  // 先认文件头。极点五笔的「极点汉语词典.db」是 Freewb Dict 2.0 私有格式
+  // 先认文件头。部分第三方词典的 .db 是私有压缩格式
   // （内容是压缩的），拿 SQLite 打开只会报一句看不懂的错，不如直接说清楚。
   {
     std::ifstream f(WPath(u8_path), std::ios::binary);

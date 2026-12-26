@@ -1108,7 +1108,7 @@ mod tests {
         // 布局一：用户目录 schema/<id>/<id>.schema.yaml
         let nested = root.join("schema").join("wubi98_ci");
         fs::create_dir_all(&nested).unwrap();
-        fs::write(nested.join("wubi98_ci.schema.yaml"), "schema:\n  name: 大猫五笔\n").unwrap();
+        fs::write(nested.join("wubi98_ci.schema.yaml"), "schema:\n  name: 标准98五笔\n").unwrap();
         // 布局二：<root>/<id>/<id>.schema.yaml（build 根的直接子目录即 id）
         let flat_nested = root.join("easy_en");
         fs::create_dir_all(&flat_nested).unwrap();
@@ -1127,7 +1127,7 @@ mod tests {
         assert!(!ids.contains("wb_spelling"), "伪方案不该出现在方案选单: {ids:?}");
 
         let name = schema_display_name(&root.join("build"), &root, &root, "wubi98_ci");
-        assert_eq!(name, "大猫五笔", "子目录显示名读取失败: {name}");
+        assert_eq!(name, "标准98五笔", "子目录显示名读取失败: {name}");
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -90,7 +90,7 @@ assert() {
     fail "$1 (missing pattern: $2)"
   fi
 }
-assert "default schema is wubi98_ci / 大貓"   'get_current_schema ret=1 -> "wubi98_ci"'
+assert "default schema is wubi98_ci / 标准98五笔"   'get_current_schema ret=1 -> "wubi98_ci"'
 assert "status reports wubi98_ci"             'get_status ret=1 schema_id=wubi98_ci'
 assert "schema list has the 6 user schemas"   'get_schema_list ret=1 size=6'
 assert "levers module is available"           'module_name=levers'

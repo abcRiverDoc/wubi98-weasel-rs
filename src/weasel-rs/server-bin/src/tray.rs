@@ -356,10 +356,10 @@ mod tests {
 
     #[test]
     fn glyphs_match_installed_behavior() {
-        assert_eq!(glyph_for(TrayMode::Ascii, "大貓", "wubi98_ci"), "英");
+        assert_eq!(glyph_for(TrayMode::Ascii, "标准98五笔", "wubi98_ci"), "英");
         assert_eq!(glyph_for(TrayMode::Zhung, "拼音", "luna_pinyin"), "拼");
-        assert_eq!(glyph_for(TrayMode::Zhung, "大貓", "wubi98_ci"), "貓");
-        assert_eq!(glyph_for(TrayMode::Disabled, "大貓", "wubi98_ci"), "维");
+        assert_eq!(glyph_for(TrayMode::Zhung, "标准98五笔", "wubi98_ci"), "貓");
+        assert_eq!(glyph_for(TrayMode::Disabled, "标准98五笔", "wubi98_ci"), "维");
     }
 
     #[test]
@@ -371,12 +371,12 @@ mod tests {
             "五笔98 · Easy English · 英文"
         );
         // 中文五笔方案不受影响
-        assert_eq!(glyph_for(TrayMode::Zhung, "大貓", "wubi98_ci"), "貓");
+        assert_eq!(glyph_for(TrayMode::Zhung, "标准98五笔", "wubi98_ci"), "貓");
     }
 
     #[test]
     fn tooltip_matches_cpp() {
-        assert_eq!(tooltip_for(IME_NAME, "大貓"), "五笔98 · 大貓");
+        assert_eq!(tooltip_for(IME_NAME, "标准98五笔"), "五笔98 · 标准98五笔");
         assert_eq!(tooltip_for(IME_NAME, ""), "五笔98");
     }
 
@@ -384,15 +384,15 @@ mod tests {
     fn tooltip_shows_schema_and_language_state() {
         // 2026-12-06 用户定案：tooltip 要同时显示方案 + 中文/英文状态。
         assert_eq!(
-            tooltip_with_mode(IME_NAME, "大貓", TrayMode::Zhung, "wubi98_ci"),
-            "五笔98 · 大貓 · 中文"
+            tooltip_with_mode(IME_NAME, "标准98五笔", TrayMode::Zhung, "wubi98_ci"),
+            "五笔98 · 标准98五笔 · 中文"
         );
         assert_eq!(
             tooltip_with_mode(IME_NAME, "朙月拼音", TrayMode::Zhung, "luna_pinyin"),
             "五笔98 · 朙月拼音 · 中文"
         );
-        assert_eq!(tooltip_with_mode(IME_NAME, "大貓", TrayMode::Ascii, "wubi98_ci"), "五笔98 · 英文");
-        assert_eq!(tooltip_with_mode(IME_NAME, "大貓", TrayMode::Disabled, "wubi98_ci"), "五笔98 · 维护中");
+        assert_eq!(tooltip_with_mode(IME_NAME, "标准98五笔", TrayMode::Ascii, "wubi98_ci"), "五笔98 · 英文");
+        assert_eq!(tooltip_with_mode(IME_NAME, "标准98五笔", TrayMode::Disabled, "wubi98_ci"), "五笔98 · 维护中");
         assert_eq!(tooltip_with_mode(IME_NAME, "", TrayMode::Zhung, ""), "五笔98 · 中文");
     }
 

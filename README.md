@@ -429,3 +429,5 @@ Rime 输入法（不限于 Windows 平台）功能、使用方法与配置相关
 <img src="assets/sponsor.jpg" width="420" alt="微信赞赏码" />
 
 谢谢！
+
+<!-- linguist-refresh 2026-12-27 -->

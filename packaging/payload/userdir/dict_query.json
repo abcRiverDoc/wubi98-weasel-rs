@@ -1,0 +1,12 @@
+{
+  "font_size": 24,
+  "window_w": 1160,
+  "window_h": 820,
+  "split_w": 240,
+  "pinned": 0,
+  "hidden": [],
+  "dbs": [
+    "dicts/极点汉语词典.db"
+  ],
+  "order": []
+}

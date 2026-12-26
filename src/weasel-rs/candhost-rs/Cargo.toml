@@ -1,0 +1,26 @@
+[package]
+name = "candhost-rs"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98候选窗渲染进程（Rust 版进程外壳，复用 C++ GPU DLL 渲染，R4 影子实现）"
+
+[[bin]]
+name = "candhost64-rs"
+path = "src/main.rs"
+
+[dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

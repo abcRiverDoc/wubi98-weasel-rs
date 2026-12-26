@@ -1,0 +1,33 @@
+# Rust / 构建产物
+target/
+bld/
+output/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.obj
+*.o
+*.a
+*.bin
+
+# 用户数据与模型
+ai_models/
+*.gguf
+*.user
+*.log
+.userdict*/
+build/
+
+# 本机 / 临时
+.workbuddy/
+_think/
+_tmp/
+回退点_*/
+*.bak
+*.bak2
+*.bak3
+
+# 系统
+.DS_Store
+Thumbs.db

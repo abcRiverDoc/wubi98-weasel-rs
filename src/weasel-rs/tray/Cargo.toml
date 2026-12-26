@@ -1,0 +1,12 @@
+[package]
+name = "weasel-tray-rs"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 - 纯 Rust 独立系统托盘：7 项词典工具菜单（补位 C++ 托盘），零第三方依赖"
+
+[[bin]]
+name = "weasel_tray_rs"
+path = "src/main.rs"
+
+# 刻意不依赖 windows crate：系统托盘只用 kernel32 / user32 / shell32 的
+# Win32 API，直接用 extern "system" 声明即可，减少第三方依赖与版本绑定。

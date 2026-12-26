@@ -1,0 +1,412 @@
+# Weasel settings
+# encoding: utf-8
+
+config_version: "0.23"
+
+style:
+  # 光影/立体风格（Direct2D 绘制，皮肤里切换）：
+  #   off   / 0 = 平面原样，逐字节等价于改造前，可作一键回退开关
+  #   glass / 1 = 玻璃浮雕·柔光：竖向渐变底 + 顶部高光 + 底部暗边 + 原有单次外阴影（默认）
+  #   neon  / 2 = 霓虹发光·暖阳烈焰：金橙渐变底 + 玫红发光描边 + 更明显的斜面明暗
+  # 三档 off|glass|neon 均原样透传（2026-11-08 修复 glass 被强改成 neon）。
+  lighting: sphere #弱立体玻璃渐变，不启用 neon 白高光
+  shadow_radius: 12 # 6 # 阴影圆角大小，0 可关掉阴影效果
+  blur_window: true #模糊窗口
+  capture_by_click: false #点击捕获
+  capture_type: none #捕获类型
+  color_scheme: graphite #夜海蓝·金属浮雕浮雕 · 夜海蓝纯底 + 冷蓝球 + 低饱和 8 色
+  # 2026-11-16 定案（三份配置已统一，勿再分叉）：
+  # 注释字体用随包 98WB-0（字根私用区码位），由 rime.dll 以 FR_PRIVATE 私有加载，
+  # 不写系统字体目录；反查拆解保留 PUA，靠 98WB-0 显示笔形。
+  comment_font_face: "98WB-0"
+  comment_font_point: 14 # 反查/注释（2026-11-22 用户定案 14：12 会把 g 的降部裁成 a）
+  display_tray_icon: true #显示托盘图标
+  # 候选主字体＝姑苏行书，随包分发到桌面由用户手动安装。
+  # 字号 56（用户定案）：曾试过 28 偏细，最终回到 56。
+  font_face: "姑苏行书" #字体（用户定案：候选仍用姑苏）
+  font_point: 56 #字体大小（用户定案：保持 56）
+  fullscreen: false #全屏
+  horizontal: true #横排显示（true横排，false竖排）
+  inline_preedit: true #嵌入式候选窗单行显示
+  label_font_face: "Microsoft YaHei" #标签/字体
+  label_font_point: 14 #序号字号
+  label_format: "%s" #序号修饰格式
+  candidate_color_1: 0xFFFFC4A0
+  candidate_color_2: 0xFF96C3E8
+  candidate_color_3: 0xFFA7D6A5
+  candidate_color_4: 0xFFE8BBD6
+  candidate_color_5: 0xFFC0B9F0
+  candidate_color_6: 0xFFDED8B9
+  candidate_color_7: 0xFFAED3DC
+  candidate_color_8: 0xFFDBCFC9
+  layout:
+    margin_y: 18
+    shadow_offset_x: "-8"
+    shadow_offset_y: "8"
+    border: 2
+    hilite_padding: 6
+    min_height: 0
+    hilite_spacing: 12
+    corner_radius: 10 # 候选窗圆角，与每候选圆角解耦
+    shadow_radius: 8
+    round_corner: 60 # 每个候选一个淡雾胶囊（2026-11-08 选定）
+    candidate_spacing: 6
+    min_width: 8
+    max_width: 999
+    border_width: 1
+    margin_x: 11
+    max_height: 666
+    align_type: left
+    hilite_padding_x: 12
+    hilite_padding_y: 4
+    spacing: 1
+  mark_text: "👀" #标记文本「小狼毫0.14.3以下版本和小狼狗不支持显示」
+  preedit_type: composition #预编辑类型
+  vertical_text: true #垂直文本
+  vertical_text_left_to_right: true #垂直文本从左到右
+  vertical_text_with_wrap: true #带换行的垂直文本
+
+preset_color_schemes:
+  graphite:
+    name: 夜海蓝·金属浮雕
+    author: weasel-pb custom
+    back_color: 0xFF221610
+    border_color: 0xFF30231C
+    text_color: 0xFFF2F6FA
+    candidate_back_color: 0xFF4E2C18
+    candidate_border_color: 0x00000000
+    candidate_text_color: 0xFFF2F6FA
+    hilited_candidate_back_color: 0xFF6E4226
+    hilited_candidate_border_color: 0x00000000
+    hilited_candidate_text_color: 0xFFFFFFFF
+    hilited_text_color: 0xFFFFFFFF
+    hilited_back_color: 0x00000000
+    label_color: 0xFF9AA6B4
+    hilited_label_color: 0xFFFFC4A0
+    comment_text_color: 0xFFAEB8C4
+    hilited_comment_text_color: 0xFFFFFFFF
+    candidate_color_1: 0xFFFFC4A0
+    candidate_color_2: 0xFF96C3E8
+    candidate_color_3: 0xFFA7D6A5
+    candidate_color_4: 0xFFE8BBD6
+    candidate_color_5: 0xFFC0B9F0
+    candidate_color_6: 0xFFDED8B9
+    candidate_color_7: 0xFFAED3DC
+    candidate_color_8: 0xFFDBCFC9
+  round_colorful:
+    name: 圆角多彩
+    author: weasel-pb custom
+    back_color: 0xFFFAF8F7
+    border_color: 0xFFDCD4D0
+    text_color: 0xFF2B2B2B
+    candidate_back_color: 0xFFFFFFFF
+    candidate_border_color: 0xFFEDE7E4
+    candidate_text_color: 0xFF333333
+    hilited_candidate_back_color: 0xFFA56F4A
+    hilited_candidate_border_color: 0xFFA56F4A
+    hilited_candidate_text_color: 0xFFFFFFFF
+    hilited_text_color: 0xFFFFFFFF
+    hilited_back_color: 0xFFA56F4A
+    label_color: 0xFF998F8A
+    hilited_label_color: 0xFFFFFFFF
+    comment_text_color: 0xFF998F8A
+    candidate_color_1: 0xFF2B39C0
+    candidate_color_2: 0xFF1E6FCA
+    candidate_color_3: 0xFF08667D
+    candidate_color_4: 0xFF49841E
+    candidate_color_5: 0xFF657A11
+    candidate_color_6: 0xFF8D611F
+    candidate_color_7: 0xFF83346C
+    candidate_color_8: 0xFF263194
+  pink:
+    name: 一品红／poinsettia
+    author: 科技鸢 <topboy@tom.com> QQ群:777808582
+    text_color: 0xffffff #默认文字颜色
+    back_color: 0xabE8CB3C #候选窗背景色
+    border_color: 0xabE8CB3C #候选窗边框颜色
+    candidate_back_color: 0x00000000 #非高亮候选背景颜色 
+    comment_text_color: 0xffffff #opencc注解颜色
+    label_color: 0xffffff #非高亮候选序数值颜色
+    candidate_shadow_color: 0x00000000 #非高亮候选背景块阴影颜色
+    candidate_text_color: 0xffffff #非高亮候选文字颜色
+    hilited_candidate_border_color: 0xE82EE8 #高亮候选背景块描边色
+    hilited_candidate_shadow_color: 0xab13E8E8 #高亮候选背景块阴影颜色
+    hilited_label_color: 0xffffff #高亮候选的序数值颜色
+    hilited_mark_color: 0xDE33C1 #标记高亮的标签小竖块的颜色
+    hilited_shadow_color: 0xab187BDD #编码背景块阴影颜色
+    hilited_text_color: 0x82e6ca #编码文字颜色
+    hilited_back_color: 0x42BA2CDD #编码背景颜色
+    hilited_candidate_text_color: 0xffffff #高亮候选文字颜色
+    hilited_candidate_back_color: 0xa1E82EE8 #高亮候选背景颜色
+    shadow_color: 0xab13E868 #候选窗阴影色，默认全透明（无阴影）
+  and:
+    name: 墨222
+    author: "佛振 <chen.sst@gmail.com>"
+    back_color: 0x00ffffff
+    border_color: 0xffffff
+    candidate_back_color: 0xE4E4E4
+    candidate_shadow_color: 0xffffff
+    hilited_back_color: 0xE4E4E4
+    hilited_candidate_back_color: 0xE4E4E4
+    hilited_candidate_shadow_color: 0xffffff
+    hilited_candidate_text_color: 0xB5E61D
+    hilited_shadow_color: 0xffffff
+    hilited_text_color: 0xEC1C23
+    shadow_color: 0xffffff
+    text_color: 0xFF7026
+    key_text_color: 0xffffff 
+    label_color: 0xa6ca82 #非高亮候选序数值颜色-by98WB
+    hilited_label_color: 0xa6ca82 #高亮候选的序数值颜色-by98WB
+    comment_text_color: 0xa6ca82 #非高亮opencc注解颜色-by98WB
+    hilited_comment_text_color: 0xa6ca82 #高亮opencc注解颜色-by98WB
+  hupo_beta:
+    name: 虎虎虎／BETA
+    author: 五笔小筑
+    back_color: 0xf1693d8
+    shadow_color: 0xffcccccc
+    border_color: 0xffcccccc
+    text_color: 0xff354346
+    hilited_text_color: 0x00A1E7
+    hilited_back_color: 0xFEF100
+    hilited_shadow_color: 0xFFFFFF
+    hilited_mark_color: 0xFFE336
+    hilited_label_color: 0x1071FF
+    hilited_candidate_text_color: 0xff354346
+    hilited_comment_text_color: 0xFF9891
+    hilited_candidate_back_color: 0xffffff
+    hilited_candidate_border_color: 0x92FFED
+    hilited_candidate_shadow_color: 0xB5E61D
+    key_back_color: 0xff354346
+    label_color: 0xff131313
+    candidate_text_color: 0xff354346
+    comment_text_color: 0x3D82FF
+    candidate_back_color: 0xffbbgg
+    candidate_border_color: 0xddbbgg
+    candidate_shadow_color: 0xFF7E26
+    prevpage_color: 0x73372E
+    nextpage_color: 0xFEF100
+
+  hupo:
+    name: 琥珀／Amber
+    author: 五笔小筑
+    back_color: 0xFFFFFF
+    shadow_color: 0x89FFE9
+    border_color: 0x38F6FF
+    text_color: 0x0229EA
+    hilited_text_color: 0x00A1E7
+    hilited_back_color: 0xFEF100
+    hilited_shadow_color: 0xFFFFFF
+    hilited_mark_color: 0xFFE336
+    hilited_label_color: 0x1071FF
+    hilited_candidate_text_color: 0x41FFFE
+    hilited_comment_text_color: 0xFF9891
+    hilited_candidate_back_color: 0xEC1C23
+    hilited_candidate_border_color: 0x92FFED
+    hilited_candidate_shadow_color: 0xB5E61D
+    label_color: 0xEC1C23
+    candidate_text_color: 0xEC1C23
+    comment_text_color: 0x3D82FF
+    candidate_back_color: 0xF6FFF0
+    candidate_border_color: 0x00A2FFF4
+    candidate_shadow_color: 0xFF7E26
+    prevpage_color: 0x73372E
+    nextpage_color: 0xFEF100
+
+  wechat:
+    name: 微信绿／Wechat
+    author: 科技鸢 <topboy@tom.com>
+    back_color: 0xEDEDED
+    border_color: ffffff
+    candidate_text_color: 0xff0000
+    candidate_back_color: ccff66（备选框的底色）
+    hilited_back_color: 0x78AF22 #0x000000
+    hilited_candidate_back_color: ccffcc
+    hilited_candidate_text_color: eeffhh
+    hilited_text_color: 0x33ff33
+    text_color: 0x33ff66
+    label_color: ff0000 #0xc9c9c9（数字和编码颜色）
+    shadow_color: 0x78AF22 #0x919191 #候选窗阴影色，默认全透明（无阴影）
+    hilited_mark_color: 0x919191  #0xDE33C1 #标记高亮的标签小竖块的颜色
+
+  win10:
+      name: 微软／Win10
+      author: 科技鸢 <topboy@tom.com>
+      back_color: 0xF4F4F4
+      border_color: 0xDCDCDC
+      text_color: 0x000000
+      hilited_text_color: 0xF4F4F4
+      hilited_back_color: 0xFFD8A6
+      hilited_candidate_text_color: 0x000000
+      hilited_candidate_back_color: 0xFFD8A6
+      candidate_text_color: 0x000000
+      comment_text_color: 0x888888
+
+  win11:
+    name: 微软／Win11
+    author: 科技鸢 <topboy@tom.com>
+    back_color: 0xf9f9f9
+    border_color: 0xe8e8e8
+    candidate_back_color: 0x00ffffff
+    candidate_shadow_color: 0x00ffffff
+    candidate_text_color: 0x000000
+    hilited_candidate_back_color: 0xE8E8E8
+    hilited_candidate_shadow_color: 0x00ffffff
+    hilited_candidate_text_color: 0x000000
+    hilited_text_color: 0x000000
+    shadow_color: 0x4ccdcdcd
+    text_color: 0x000000
+
+  google:
+    name: 谷歌／Google
+    author: skoj
+    text_color: 0x666666
+    candidate_text_color: 0x000000
+    back_color: 0xFFFFFF
+    border_color: 0xE2E2E2
+    hilited_text_color: 0x000000
+    hilited_back_color: 0xFFFFFF
+    hilited_candidate_text_color: 0xFFFFFF
+    hilited_candidate_back_color: 0xCE7539
+
+  psionics:
+    name: 幽能／Psionics
+    author: 雨過之後、佛振
+    text_color: 0xc2c2c2
+    back_color: 0x444444
+    border_color: 0x444444
+    candidate_text_color: 0xeeeeee
+    hilited_text_color: 0xeeeeee
+    hilited_back_color: 0x444444
+    hilited_candidate_label_color: 0xfafafa
+    hilited_candidate_text_color: 0xfafafa
+    hilited_candidate_back_color: 0xd8bf00
+    comment_text_color: 0x808080
+    hilited_comment_text_color: 0x444444
+  
+  Microsoft:
+    name: 微软／Microsoft 
+    author: XNOM
+    back_color: 0xffffff #候选框 背景色
+    border_color: 0xD77800 #候选框 边框颜色
+    text_color: 0x000000 #已选择字 文字颜色
+    hilited_text_color: 0x000000 #已选择字右侧拼音 文字颜色
+    hilited_back_color: 0xffffff #已选择字右侧拼音 背景色
+    hilited_candidate_text_color: 0xffffff #候选字颜色
+    hilited_candidate_back_color: 0xD77800 #候选字背景色
+    candidate_text_color: 0x000000 #未候选字颜色
+
+  Time:
+    name: 时光／time
+    author: 科技鸢
+    text_color: 0x969483 #打字栏除正在选择字外的字 字体颜色
+    back_color: 0xf2f2f2 #打字栏与候选栏 背景色
+    border_color: 0xf2f2f2 #边框颜色
+    label_color: 0x969483  #候选栏 序号颜色
+    candidate_text_color: 0x000000 #候选栏 未候选字颜色
+    comment_text_color: 0xd28b26 #候选栏 补充说明 字体颜色
+    hilited_text_color: 0x394bdd #打字栏 正在选择的字 字体颜色
+    hilited_back_color: 0xf2f2f2 #打字栏 正在选择的字 背景色
+    hilited_candidate_text_color: 0xff2288 #候选栏 候选字颜色
+    hilited_candidate_back_color: 0xffccff #候选栏 候选字背景色
+
+  summer:
+    name: 夏日清凉／summer
+    author: 空山明月
+    text_color: 0x518465
+    back_color: 0xAAD5BB
+    border_color: 0xAAD5BB
+    candidate_back_color: 0xAAD5BB 
+    comment_text_color: 0x518465
+    hilited_comment_text_color: 0x007814
+    label_color: 0x518465
+    hilited_label_color: 0x007814
+    hilited_mark_color: 0xE0F9FF
+    hilited_text_color: 0x070807
+    hilited_back_color: 0x16C08B
+    hilited_candidate_text_color: 0x007814
+    hilited_candidate_back_color: 0x58F6EA
+    shadow_color: 0x6b68635F
+    hilited_shadow_color: 0x6b000000  
+    hilited_candidate_border_color: 0xFDF8FD
+    hilited_candidate_shadow_color: 0x6b000000
+    
+  zhihu blue:
+    name: 知乎蓝／zhihu blue
+    author: 空山明月
+    text_color: 0x000000
+    back_color: 0xFFBF67
+    border_color: 0xFFBF67
+    candidate_back_color: 0xFFBF67
+    comment_text_color: 0x555555
+    hilited_comment_text_color: 0x000000
+    label_color: 0x555555
+    hilited_label_color: 0x000000
+    hilited_mark_color: 0xFFBF67
+    hilited_text_color: 0x000000
+    hilited_back_color: 0xabFFFFFF
+    hilited_candidate_text_color: 0x000000
+    hilited_candidate_back_color: 0xFFEFD
+    shadow_color: 0x6b000000
+    hilited_shadow_color: 0x6b000000
+    hilited_candidate_border_color: 0xBEF6FF
+    hilited_candidate_shadow_color: 0x6b000000
+    
+  Mac ash:
+    name: Mac／灰
+    author: 科技鸢
+    back_color: 0xEDEDED #候选框 背景色
+    border_color: 0xEDEDED #候选框 边框颜色
+    text_color: 0x000000 #已选择字 文字颜色
+    hilited_text_color: 0xffffff #已选择字右侧拼音 文字颜色#第一候选字颜色
+    hilited_back_color: 0xEDEDED #已选择字右侧拼音 背景色
+    hilited_candidate_text_color: 0xffffff #候选字颜色#第一候选字标签颜色，也就是数字1
+    hilited_candidate_back_color: 0xD05B21 #候选字背景色#第一候选字高亮颜色（背景色）
+    candidate_text_color: 0x000000 #未候选字颜色
+    
+
+  dark temple:
+    name: 暗堂／Dark Temple
+    author: 佛振
+    text_color: 0x92f6da
+    candidate_text_color: 0xd8e3e6
+    back_color: 0x222222
+    border_color: 0x222222
+    hilited_text_color: 0xffcf9a
+    hilited_back_color: 0x222222
+    hilited_candidate_text_color: 0x92f6da
+    hilited_candidate_back_color: 0x333333
+    comment_text_color: 0x606cff
+    
+  android:
+    name: 墨池(透明) ／ trans_Ink
+    author: "佛振 <chen.sst@gmail.com>"
+    back_color: 0x00ffffff
+    border_color: 0x00000000
+    candidate_back_color: 0xE4E4E4
+    candidate_shadow_color: 0x00000000
+    hilited_back_color: 0x000000
+    hilited_candidate_back_color: 0x000000
+    hilited_candidate_shadow_color: 0x6b000000
+    hilited_candidate_text_color: 0xB5E61D
+    hilited_shadow_color: 0xab000000
+    hilited_text_color: 0x000000
+    shadow_color: 0x00000000
+    text_color: 0xFF7026
+    label_color: 0x000000 #非高亮候选序数值颜色-by98WB
+    hilited_label_color: 0xE4E4E4 #高亮候选的序数值颜色-by98WB
+    comment_text_color: 0x000000 #非高亮opencc注解颜色-by98WB
+    hilited_comment_text_color: 0xE4E4E4 #高亮opencc注解颜色-by98WB
+
+candidate_ops:
+  enabled: true
+  reorder_enabled: true
+  delete_enabled: true
+  add_enabled: true
+  weight_step: 10
+  confirm_delete: false
+  auto_reload: false
+
+# 命令直通车：编码精确命中后出「命令」候选，选中即执行，命令文本不上屏。
+# 用户可在 %APPDATA%\Rime\command_direct.txt 追加自己的命令。
+command_direct:
+  enabled: true

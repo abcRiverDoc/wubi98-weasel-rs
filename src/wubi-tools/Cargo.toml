@@ -1,0 +1,16 @@
+[package]
+name = "damao-tools"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 · 词典反查与码表处理工具（纯 Rust，零外部依赖）"
+
+[[bin]]
+name = "damao"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

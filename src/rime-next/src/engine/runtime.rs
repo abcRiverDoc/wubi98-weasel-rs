@@ -1,0 +1,991 @@
+//! `src/rime/engine.{h,cc}`：`Engine`（持有 Schema + Context + 组件，驱动 Compose）。
+//!
+//! 对照 C++ `ConcreteEngine`：`ProcessKey` 遍历处理器链；输入串一变 =>
+//! `OnContextUpdate` => `Compose` => `CalculateSegmentation` + `TranslateSegments`。
+//!
+//! # 组件装配（`InitializeComponents`）
+//!
+//! 方案编译后的 `engine/processors` / `engine/translators` 列表由 [`crate::engine::gear::registry`]
+//! 逐个创建，**没移植的组件跳过而不是让链条断掉**（等同 C++ `Require` 失败的处理）。
+//! 列表为空时回退到 `[speller, selector]` —— 保证只装配ator了 Schema 的测试环境仍可打字。
+
+use std::path::Path;
+
+use crate::dict::dictionary::Dictionary;
+use crate::engine::candidate::Candidate;
+use crate::engine::composition::Composition;
+use crate::engine::context::Context;
+use crate::engine::gear::abc_segmentor::AbcSegmentor;
+use crate::engine::gear::fallback_segmentor::FallbackSegmentor;
+use crate::engine::gear::filter::Filter;
+use crate::engine::gear::matcher::Matcher;
+use crate::engine::gear::processor::{ProcessResult, Processor};
+use crate::engine::gear::registry::{ComponentEntry, install_engine_components};
+use crate::engine::gear::schema_list_translator;
+use crate::engine::gear::segmentor::{Segmentor, SegmentorView};
+use crate::engine::gear::selector::Selector;
+use crate::engine::gear::speller::Speller;
+use crate::engine::gear::translator::{ScriptTranslator, Translator};
+use crate::engine::key_event::KeyEvent;
+use crate::engine::menu::Menu;
+use crate::engine::schema::Schema;
+use crate::engine::segmentation::SegStatus;
+use crate::engine::switcher::{self, Switcher};
+
+// ---------------------------------------------------------------------------
+// 方案装配耗时探测（`RIME_PROF_SESSION=1` 打开；只读，不影响任何行为）
+// ---------------------------------------------------------------------------
+
+/// 是否记录方案装配的耗时分解。
+///
+/// 与 `dict_compiler::prof_compile()`（`RIME_PROF_COMPILE`）同一约定：
+/// 环境变量只在首次调用时读一次，之后是一次 `OnceLock` 读 —— 生产路径
+/// 除了这个布尔判断之外没有任何额外开销。
+fn prof_session() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RIME_PROF_SESSION").is_some())
+}
+
+/// 同上，供 `gear::registry` 的逐组件计时复用。
+pub(crate) fn prof_session_enabled() -> bool {
+    prof_session()
+}
+
+/// 把「开始时刻」换算成毫秒；`None`（未开探测）返回 0.0。
+fn elapsed_ms(start: Option<std::time::Instant>) -> f64 {
+    start
+        .map(|t| t.elapsed().as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
+}
+
+/// 引擎（对照 C++ `Engine`）。
+///
+/// 翻译器/处理器以 `dyn Trait + Send + Sync` 持有：引擎会被塞进 `Mutex<Global>` 背后
+/// 的 `static`，要求内部类型可跨线程安全共享（否则 `OnceLock<Mutex<Global>>` 不满足 `Sync`）。
+/// 轻量剖析槽位（`LRN_PROF=1` 时生效）。
+///
+/// 为什么放在这里而不是引 profiler：需要的是**翻译 vs 过滤**这一个二选一的事实，
+/// 花多少钱跟"整机打字延迟"对得上，用一个原子累加器就够了。默认关闭，零开销
+/// （`prof_enabled()` 只在 `translate_segments` 入口读一次环境变量并缓存）。
+#[derive(Clone, Copy)]
+pub enum ProfSlot {
+    Translate,
+    Filters,
+}
+
+static PROF_TRANSLATE_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PROF_FILTERS_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// 处理器链（含 segmentation 触发）累计纳秒（2026-11-20 加，用于拆分
+/// `process_key` 里「翻译 + 过滤」之外的那部分开销）。
+pub static PROF_PROCESSORS_NS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static PROF_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// 用户词典查询累计纳秒（2026-11-19 加，用于判断 #1196 是否值得移植）。
+pub static PROF_USERDICT_NS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+pub fn prof_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LRN_PROF").is_some())
+}
+
+/// 逐滤镜累计（只在 `LRN_PROF=1` 时写入）。
+static PROF_FILTER_MAP: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>>,
+> = std::sync::OnceLock::new();
+
+fn prof_filter_map() -> &'static std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>> {
+    PROF_FILTER_MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn prof_filter(name: &str, ns: u64) {
+    if let Ok(mut guard) = prof_filter_map().lock() {
+        let slot = guard.entry(name.to_string()).or_insert((0, 0));
+        slot.0 += ns;
+        slot.1 += 1;
+    }
+}
+
+pub fn prof_filter_report() {
+    let Ok(guard) = prof_filter_map().lock() else {
+        return;
+    };
+    let mut rows: Vec<_> = guard.iter().collect();
+    rows.sort_by_key(|(_, (ns, _))| std::cmp::Reverse(*ns));
+    for (name, (ns, calls)) in rows {
+        eprintln!(
+            "[prof/filter] {name:44} total={:.1}us  per_key={:.1}us",
+            *ns as f64 / 1e3,
+            *ns as f64 / 1e3 / (*calls).max(1) as f64
+        );
+    }
+}
+
+pub fn prof_add(slot: ProfSlot, t0: std::time::Instant) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let ns = t0.elapsed().as_nanos() as u64;
+    match slot {
+        ProfSlot::Translate => {
+            PROF_TRANSLATE_NS.fetch_add(ns, Relaxed);
+        }
+        ProfSlot::Filters => {
+            PROF_FILTERS_NS.fetch_add(ns, Relaxed);
+            PROF_CALLS.fetch_add(1, Relaxed);
+        }
+    }
+}
+
+/// 打印累计值（`Engine` 析构时调用，一次会话一条）。
+pub fn prof_report() {
+    use std::sync::atomic::Ordering::Relaxed;
+    if !prof_enabled() {
+        return;
+    }
+    let calls = PROF_CALLS.load(Relaxed).max(1);
+    let trans = PROF_TRANSLATE_NS.load(Relaxed) as f64 / 1e3;
+    let filt = PROF_FILTERS_NS.load(Relaxed) as f64 / 1e3;
+    eprintln!(
+        "[prof] calls={calls} translate_total={trans:.1}us ({:.1}us/键) \
+         filters_total={filt:.1}us ({:.1}us/键) \
+         translate_share={:.1}%",
+        trans / calls as f64,
+        filt / calls as f64,
+        trans / (trans + filt).max(1.0) * 100.0
+    );
+    // 2026-11-19：用户词典查询细分（判断上游 #1196「内存排序缓存」是否值得移植）。
+    let proc = PROF_PROCESSORS_NS.load(Relaxed) as f64 / 1e3;
+    if proc > 0.0 {
+        eprintln!(
+            "[prof/processors] total={proc:.1}us  per_key={:.1}us（处理器链 + 分词，含翻译与过滤）",
+            proc / calls as f64
+        );
+    }
+    let udict = PROF_USERDICT_NS.load(Relaxed) as f64 / 1e3;
+    if udict > 0.0 {
+        eprintln!(
+            "[prof/userdict] total={udict:.1}us  per_key={:.2}us  share_of_translate={:.1}%",
+            udict / calls as f64,
+            udict / trans.max(1.0) * 100.0
+        );
+    }
+    prof_filter_report();
+    crate::engine::gear::native_wubi_filter::prof3_report();
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        prof_report();
+    }
+}
+
+pub struct Engine {
+    /// 方案对象：`Arc` 共享 —— 同一方案的配置树在进程内**只解析一次**
+    /// （`Schema::open_cached`，2026-11-26），切程序不再重读 YAML。
+    /// 方案本身建后只读，`Arc` 共享不会引入跨会话可变状态。
+    pub schema: std::sync::Arc<Schema>,
+    pub context: Context,
+    translators: Vec<ComponentEntry<Box<dyn Translator + Send + Sync>>>,
+    processors: Vec<ComponentEntry<Box<dyn Processor + Send + Sync>>>,
+    segmentors: Vec<ComponentEntry<Box<dyn Segmentor + Send + Sync>>>,
+    filters: Vec<ComponentEntry<Box<dyn Filter + Send + Sync>>>,
+    /// 组件请求引擎代转的按键队列（见 [`Engine::enqueue_synthetic_key`]）。
+    ///
+    /// 每项是 `(按键, 未命中时是否直接上屏该字符)`。第二个字段专为
+    /// `chord_composer` 而设：它 `FinishChord` 时把和弦编码逐键转发，若某键谁都
+    /// 不吃（典型是空格），C++ 直接 `CommitText` 上屏（`chord_composer.cc:228-231`）。
+    synthetic_queue: std::collections::VecDeque<(KeyEvent, bool)>,
+    /// 正在重放合成按键。
+    ///
+    /// C++ `KeyBinder::redirecting_` 在**整个同步递归转发期间**为 true，用来挡住
+    /// 自指绑定（标准98方案就有 `{send: space, accept: space, when: has_menu}`）。
+    /// 本实现把转发改成排队重放，`perform_binding` 里那个瞬时标志在重放时早已
+    /// 复位，于是同一个空格被无限转发：100% CPU + 一直占着 c_api 全局锁 ⇒
+    /// 候选上不了屏、整个输入法卡死（2026-11-06 实测）。把标志提升到整个重放
+    /// 阶段才和 C++ 语义等价。
+    pub(crate) replaying_synthetic: bool,
+    build_dir: std::path::PathBuf,
+    /// 数据根列表，按 **C++ `ResourceResolver` 的查找顺序**：用户目录优先、共享目录其次。
+    ///
+    /// 为什么不能只留 `build_dir.parent()`：生产环境里 `build_dir` 是 `<用户目录>/build`
+    /// （`Deployer::staging_dir`），而 `model/<语言>.gram` 在用户目录、`opencc/` 在共享目录
+    /// —— 两东西不在同一个根下，必须两个都查。
+    data_roots: Vec<std::path::PathBuf>,
+    /// `default.yaml` 的配置树：switcher 的方案清单与菜单设置都在里面。
+    ///
+    /// C++ 是 `Switcher` 作为 `Engine` 时那个 `.default` schema 的 config；LRN 的
+    /// switcher 不做独立引擎，配置树由这里托管。
+    pub default_config: serde_json::Value,
+    /// 用户目录（`data_roots[0]`）：`user.yaml` 读写的位置。
+    pub user_dir: Option<std::path::PathBuf>,
+    /// 组件登记的方案切换请求。
+    ///
+    /// C++ 的 `Switcher` 直接 `engine->ApplySchema()`；Rust 里 `Switcher` 自己就在
+    /// `processors` 列表里（已被 `mem::take` 到局部），同步重建会被遍历结束时的
+    /// `self.processors = processors` 覆盖掉 —— 所以只登记，由
+    /// [`Engine::process_key`] 在列表归位后执行。
+    pending_schema: Option<String>,
+}
+
+impl Engine {
+    /// 加载方案并装配组件（对照 `Engine::Create` + `InitializeComponents`）。
+    ///
+    /// 数据根缺省取 `build_dir.parent()` 一个 —— 单根布局（e2e 沙箱）就够用。
+    /// 生产路径请用 [`Self::create_with_roots`] 把用户目录与共享目录都传进来。
+    pub fn create(build_dir: &Path, schema_id: &str) -> Option<Engine> {
+        let roots: Vec<std::path::PathBuf> = build_dir.parent().map(Path::to_path_buf).into_iter().collect();
+        Self::create_with_roots(build_dir, schema_id, &roots)
+    }
+
+    /// [`Self::create`] 的带数据根版本。`data_roots` 为空时回退 `build_dir.parent()`。
+    pub fn create_with_roots(
+        build_dir: &Path,
+        schema_id: &str,
+        data_roots: &[std::path::PathBuf],
+    ) -> Option<Engine> {
+        // 方案装配的耗时分解（2026-11-26 加，只读探测用）。
+        // 打开方式：`RIME_PROF_SESSION=1`，打点走 stderr，生产路径零开销
+        // （`prof` 为 false 时所有 `Instant::now()` 都不会被调用）。
+        //
+        // 为什么要拆：`verify_all.sh` 第 8 关实测「选方案」15~47 ms，占一轮会话往返的
+        // 70~95%，是当前唯一用户可感的延迟（切程序后第一次打字的等待）。但这一步里
+        // 有四个独立动作，改哪个、怎么改，取决于谁占大头 —— 先量，再动。
+        let prof = prof_session();
+        let t_all = prof.then(std::time::Instant::now);
+
+        let data_roots: Vec<std::path::PathBuf> = if data_roots.is_empty() {
+            build_dir.parent().map(Path::to_path_buf).into_iter().collect()
+        } else {
+            data_roots.to_vec()
+        };
+        let user_dir = data_roots.first().cloned();
+        let t = prof.then(std::time::Instant::now);
+        let default_config = switcher::load_default_config(build_dir, &data_roots);
+        let ms_config = elapsed_ms(t);
+        // `.default` / 空 id：C++ 的 `Switcher` 在这个位置替引擎挑一个方案
+        // （`engine.cc:570-574`：`if (schema_->schema_id() == ".default")` 用
+        // `switcher_->CreateSchema()` 的结果）。挑法是"上次用过的，否则清单第一条"。
+        let t = prof.then(std::time::Instant::now);
+        let resolved_id = if schema_id == ".default" || schema_id.is_empty() {
+            let previous = switcher::load_previous_schema(user_dir.as_deref());
+            schema_list_translator::pick_initial_schema(&default_config, previous.as_deref())?
+        } else {
+            schema_id.to_string()
+        };
+        let ms_pick = elapsed_ms(t);
+        let t = prof.then(std::time::Instant::now);
+        let schema = Schema::open_cached(build_dir, &resolved_id)?;
+        let ms_schema = elapsed_ms(t);
+        let mut engine = Engine {
+            schema,
+            context: Context::new(),
+            translators: Vec::new(),
+            processors: Vec::new(),
+            segmentors: Vec::new(),
+            filters: Vec::new(),
+            synthetic_queue: std::collections::VecDeque::new(),
+            replaying_synthetic: false,
+            build_dir: build_dir.to_path_buf(),
+            data_roots,
+            default_config,
+            user_dir,
+            pending_schema: None,
+        };
+        let t = prof.then(std::time::Instant::now);
+        engine.initialize_components();
+        let ms_comps = elapsed_ms(t);
+        // 方案里的 `menu/page_size` 在创建会话时也必须生效。
+        // `select_schema()` 走的是 `create_with_roots()` 而非 `apply_schema()`；
+        // 之前 Context::new() 的默认值 5 会把原生 9 候选页截成 5。
+        engine.context.page_size = engine.schema.page_size;
+        if prof {
+            let priv_mb = crate::dict::win_mmap::private_bytes()
+                .map(|b| b as f64 / 1048576.0)
+                .unwrap_or(f64::NAN);
+            eprintln!(
+                "[prof/session] {:<22} config={:>6.2} pick={:>6.2} schema={:>6.2} comps={:>6.2} total={:>7.2} ms  priv={:>6.1} MB",
+                resolved_id,
+                ms_config,
+                ms_pick,
+                ms_schema,
+                ms_comps,
+                elapsed_ms(t_all),
+                priv_mb
+            );
+        }
+        Some(engine)
+    }
+
+    /// C++ `ConcreteEngine::InitializeComponents`：读 `engine/processors` 与
+    /// `engine/translators`，按名单逐个构造。
+    fn initialize_components(&mut self) {
+        let prof = prof_session();
+        let t_all = prof.then(std::time::Instant::now);
+        let t = prof.then(std::time::Instant::now);
+        let (processors, segmentors, translators, filters) =
+            install_engine_components(&self.schema.config, &self.build_dir, &self.data_roots);
+        let ms_install = elapsed_ms(t);
+        self.filters = filters;
+        let t = prof.then(std::time::Instant::now);
+        self.initialize_options();
+        let ms_opts = elapsed_ms(t);
+        if translators.is_empty() {
+            // 方案没列 `engine/translators`（或列表里全是还没移植的 translator）：
+            // 退回旧的「按 dictionary/prism 直接开拼音词典」路径，保证还能打字。
+            if let Some((dict_name, prism_name)) = self.schema.first_translator_dict() {
+                if let Some(dict) = Dictionary::open(&self.build_dir, &dict_name, &prism_name) {
+                    self.translators.push(ComponentEntry::new(
+                        Box::new(ScriptTranslator::new(dict))
+                            as Box<dyn Translator + Send + Sync>,
+                        "script_translator",
+                    ));
+                }
+            }
+        } else {
+            self.translators = translators;
+        }
+        if processors.is_empty() {
+            // 回退：方案没列 `engine/processors`（测试环境 / 极简方案）
+            let speller = Speller::new(&self.schema.config);
+            self.processors.push(ComponentEntry::new(
+                Box::new(speller) as Box<dyn Processor + Send + Sync>,
+                "speller",
+            ));
+            self.processors.push(ComponentEntry::new(
+                Box::new(Selector) as Box<dyn Processor + Send + Sync>,
+                "selector",
+            ));
+        } else {
+            self.processors = processors;
+        }
+        // switcher 永远排**第一个**（C++ `engine.cc:565-570` 先 push `switcher_` 再
+        // 装方案里的 processors），这样 `F4` / `Control+grave` 不会被 speller 先吃掉。
+        //
+        // 它不吃 `engine/processors` 的配置，所以不走 registry；构造时要把上次保存的
+        // 开关状态读回来（C++ `ConcreteEngine` 构造里 `switcher_->RestoreSavedOptions()`，
+        // `engine.cc:156`），否则用户设的简繁/全半角重启就丢。
+        let switcher = Switcher::new(
+            self.default_config.clone(),
+            &self.build_dir,
+            self.user_dir.clone(),
+        );
+        let t = prof.then(std::time::Instant::now);
+        switcher.restore_saved_options(&mut self.context);
+        let ms_switcher_restore = elapsed_ms(t);
+        self.processors.insert(
+            0,
+            ComponentEntry::new(
+                Box::new(switcher) as Box<dyn Processor + Send + Sync>,
+                "switcher",
+            ),
+        );
+        if segmentors.is_empty() {
+            // 回退：方案没列 `engine/segmentors`（测试环境 / 极简方案）。
+            // 顺序照抄 librime 的默认名单：abc → matcher → fallback。
+            self.segmentors.push(ComponentEntry::new(
+                Box::new(AbcSegmentor::new(&self.schema.config))
+                    as Box<dyn Segmentor + Send + Sync>,
+                "abc_segmentor",
+            ));
+            self.segmentors.push(ComponentEntry::new(
+                Box::new(Matcher::new(&self.schema.config, "recognizer"))
+                    as Box<dyn Segmentor + Send + Sync>,
+                "matcher",
+            ));
+            self.segmentors.push(ComponentEntry::new(
+                Box::new(FallbackSegmentor::new()) as Box<dyn Segmentor + Send + Sync>,
+                "fallback_segmentor",
+            ));
+        } else {
+            self.segmentors = segmentors;
+        }
+        self.refresh_component_conditions();
+        // C++ 的组件在**构造函数里**就能碰 `engine_->context()`（`ChordComposer` 靠它
+        // 打 `_chord_typing`，`chord_composer.cc:48`）。Rust 的构造只拿得到方案配置树，
+        // 所以装配完补一个 attach 阶段 —— 顺序上必须晚于 `refresh_component_conditions`，
+        // 否则 `when:` 有条件、此刻还没启用/禁用的组件会被误通知。
+        self.attach_processors();
+        if prof {
+            eprintln!(
+                "[prof/comps]   install={:>6.2} opts={:>5.2} restore={:>5.2} rest={:>6.2} total={:>7.2} ms",
+                ms_install,
+                ms_opts,
+                ms_switcher_restore,
+                elapsed_ms(t_all) - ms_install - ms_opts - ms_switcher_restore,
+                elapsed_ms(t_all)
+            );
+        }
+    }
+
+    /// 装配完成后的组件初始化（对照 C++ 组件构造函数里对 `context()` 的副作用）。
+    fn attach_processors(&mut self) {
+        let mut processors = std::mem::take(&mut self.processors);
+        for entry in processors.iter_mut() {
+            if entry.is_enabled() {
+                entry.component.on_attach(self);
+            }
+        }
+        self.processors = processors;
+    }
+
+    /// C++ `UpdateComponentConditions`：opoption 变化后重算每个组件的启用状态。
+    fn refresh_component_conditions(&mut self) {
+        let ctx = &self.context;
+        for entry in &mut self.processors {
+            entry.refresh(ctx);
+        }
+        for entry in &mut self.segmentors {
+            entry.refresh(ctx);
+        }
+        for entry in &mut self.translators {
+            entry.refresh(ctx);
+        }
+        for entry in &mut self.filters {
+            entry.refresh(ctx);
+        }
+    }
+
+    /// 处理一次按键（对照 `ConcreteEngine::ProcessKey`）。
+    ///
+    /// C++ 的对应机制：`Context::PushInput/PopInput/DeleteInput/Clear` 发
+    /// `update_notifier_` -> `ConcreteEngine::OnContextUpdate` -> `Compose(ctx)`；
+    /// `Highlight` 虽也发 update，但高亮导航不改变输入串，因此这里只在**输入串真的变了**
+    /// 时重算 —— 与 C++ 行为一致。
+    pub fn process_key(&mut self, key: &KeyEvent) -> bool {
+        let input_before = self.context.input.clone();
+        let __p_t0 = if prof_enabled() {
+            Some(std::time::Instant::now())
+        } else {
+            None
+        };
+        let mut result = self.run_processor_chain(key);
+        if let Some(t0) = __p_t0 {
+            PROF_PROCESSORS_NS.fetch_add(
+                t0.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        // `ConcreteEngine::ProcessKey`（`engine.cc:180-182`）：**没被任何 processor
+        // 吃掉**的按键记进提交历史 —— 空格、数字、退格这些"物理穿过"的键靠它，
+        // 打完 `3` 再打 `.` 时 punctuator 才知道上一条是数字。合成键（key_binder
+        // 代转的）不上屏，所以不记；C++ 同样用 `synthetic` 参数跳过。
+        if !result {
+            self.context.commit_history.push_key(key);
+            // `engine.cc:193`：`unhandled_key_notifier` 是**无条件**发的（只在
+            // `commit_history` 那里看 `synthetic`），所以合成键同样通知。
+            self.notify_unhandled_key(key);
+        }
+        // 组字状态可能改变了 option（如 AsciiComposer 切 ascii_mode），重算启用条件
+        self.refresh_component_conditions();
+        // 组件代转的按键（key_binder 的 send / send_sequence、chord_composer 的
+        // 和弦编码）：此时处理器列表已归位。
+        //
+        // **必须 FIFO**：`send_sequence: "{Control+a}{BackSpace}"` 与并击和弦
+        // `"abc"` 都是有意义的**顺序**，早年这里用 `Vec::pop()`（LIFO）会把它们
+        // 整个倒过来。C++ 是同步递归、天然保序。
+        //
+        // 处理中新登记的按键追加到队尾（`enqueue_synthetic_key` 往同一队列 push），
+        // 于是"嵌套转发"排在当前批次之后，同样保序。
+        // 2026-11-06：空格键曾触发「组件把同一个合成键反复投回队列」的自喂循环，
+        // 100% CPU 且始终占着 c_api 的全局锁 —— 用户看到的是候选上不了屏、
+        // 整个输入法卡死。这里加诊断日志 + 硬上限，任何组件喂错都不会再锁死前端。
+        const MAX_SYNTHETIC_REPLAY: usize = 64;
+        let mut replay_count = 0usize;
+        // 与 C++ `redirecting_` 对齐：整个重放阶段禁止 key_binder 再命中绑定，
+        // 否则 `{send: space, accept: space}` 这类自指绑定会自己喂自己。
+        self.replaying_synthetic = true;
+        while let Some((synthetic, commit_if_unhandled)) = self.synthetic_queue.pop_front() {
+            replay_count += 1;
+            // 正常转发一般只有 1~2 个键，超过 8 个必定是异常，才打日志。
+            if replay_count > 8 {
+                eprintln!(
+                    "[runtime] abnormal replay #{replay_count} key=0x{:04x} mask=0x{:04x} fallback={} queued={}",
+                    synthetic.keycode,
+                    synthetic.modifier,
+                    commit_if_unhandled,
+                    self.synthetic_queue.len()
+                );
+            }
+            if replay_count > MAX_SYNTHETIC_REPLAY {
+                eprintln!(
+                    "[runtime] replay exceeded {MAX_SYNTHETIC_REPLAY} keys; dropping the rest \
+                     to avoid a busy loop (last key=0x{:04x})",
+                    synthetic.keycode
+                );
+                self.synthetic_queue.clear();
+                break;
+            }
+            let handled = self.run_processor_chain(&synthetic);
+            if handled {
+                result = true;
+            } else {
+                if commit_if_unhandled && (0x20..=0x7e).contains(&synthetic.keycode) {
+                    // C++ `chord_composer.cc:228-231`：转发失败 ⇒ 该字符直接上屏
+                    self.context
+                        .commit_raw_text((synthetic.keycode as u8 as char).to_string());
+                }
+                self.notify_unhandled_key(&synthetic);
+            }
+            self.refresh_component_conditions();
+        }
+        self.replaying_synthetic = false;
+        if self.context.input != input_before {
+            // `Context::PushInput` 等发 `update_notifier` ⇒ `ConcreteEngine::OnContextUpdate`
+            // ⇒ `Compose`。两条都在这里补：先通知组件，再重算。
+            self.notify_context_update();
+            self.compose();
+        }
+        // 提交可能发生在任何一个 processor 里（editor 的 space / enter / 数字键），
+        // 处理器只拿得到 `&mut Context`，所以学词在这里补。
+        self.apply_commit();
+        // 方案切换：处理链跑完、`self.processors` 已归位，这时重建才不会被打断。
+        if let Some(schema_id) = self.pending_schema.take() {
+            self.apply_schema(&schema_id);
+        }
+        result
+    }
+
+    /// 逐个通知处理器：这个键整条链都没吃下（C++ `unhandled_key_notifier`）。
+    fn notify_unhandled_key(&mut self, key: &KeyEvent) {
+        // 借用规避：`processors` 取到局部，组件才能拿到 `&mut Engine`
+        let mut processors = std::mem::take(&mut self.processors);
+        for entry in processors.iter_mut() {
+            if entry.is_enabled() {
+                entry.component.on_unhandled_key(self, key);
+            }
+        }
+        self.processors = processors;
+    }
+
+    /// 逐个通知处理器：上下文变了（C++ `Context::update_notifier`）。
+    fn notify_context_update(&mut self) {
+        let mut processors = std::mem::take(&mut self.processors);
+        for entry in processors.iter_mut() {
+            if entry.is_enabled() {
+                entry.component.on_context_update(self);
+            }
+        }
+        self.processors = processors;
+    }
+
+    /// C++ `Engine::ApplyCommit(commit_entry)`：把刚提交的内容交给各翻译器学词。
+    ///
+    /// 词条由 [`crate::engine::context::Context::collect_commit_elements`] 在提交瞬间
+    /// 收好（那时 `segmentation` 还在），这里只负责分发。没有用户词典的翻译器
+    /// 走 trait 的默认实现，什么都不做。
+    pub fn apply_commit(&mut self) {
+        let elements = self.context.take_commit_elements();
+        if elements.is_empty() {
+            return;
+        }
+        // fix37：隐私输入框（private_mode）不学习用户词 —— 借鉴 ksqsf/weasel-rs
+        // 「隐私输入框中不学习用户词」机制，只学思路自己实现。
+        if self.context.get_option("private_mode") {
+            return;
+        }
+        // 同样的借用规避：`memorize` 要 `&mut self`，先把列表取到局部
+        let mut translators = std::mem::take(&mut self.translators);
+        // 提交历史按值拷一份（≤20 条）：`translators` 已经移出 `self`，
+        // 这里只是为了让下面的循环不必反复借 `self.context`
+        let history = self.context.commit_history.clone();
+        for entry in &mut translators {
+            if entry.is_enabled() {
+                entry.component.memorize(&elements, &history);
+            }
+        }
+        self.translators = translators;
+    }
+
+    /// C++ `ConcreteEngine::ProcessSyntheticKey`：由组件（如 key_binder 的 `send:`）
+    /// 请求引擎代转的按键。
+    ///
+    /// **这里偏离了 C++ 的调用时机**：C++ 是在 `ProcessKeyEvent` 里同步递归调回去的。
+    /// Rust 侧做不到 —— 遍历 `self.processors` 时为了把 `&mut self` 交给组件，
+    /// 必须先把列表 `mem::take` 出来，嵌套调用看到的就会是空链表（实测踩过：
+    /// `Ctrl+H → BackSpace` 转发后什么都没发生）。
+    ///
+    /// 于是改成**排队**：组件登记按键，主循环结束后由 [`Engine::process_key`]
+    /// 逐条重放。行为等价 —— 原处理器链在 key_binder 返回 `Accepted` 时就停了，
+    /// 不存在"转发赶不上后续处理器"的差别。队列是 **FIFO** 的，多键序列保序。
+    pub fn enqueue_synthetic_key(&mut self, key: KeyEvent) {
+        self.synthetic_queue.push_back((key, false));
+    }
+
+    /// 同上，但**没人吃下这个键时把该字符直接上屏**。
+    ///
+    /// 对应 C++ `ChordComposer::FinishChord` 里那一支（`chord_composer.cc:228-231`）：
+    /// 和弦编码逐键转发，`ProcessSyntheticKey` 返回 false 就 `CommitText` ——
+    /// 典型场景是 `output_format` 把和弦映射成空格，而空格在空闲态无人接管。
+    pub fn enqueue_synthetic_key_with_fallback(&mut self, key: KeyEvent) {
+        self.synthetic_queue.push_back((key, true));
+    }
+
+    /// 跑一遍处理器链（[`Engine::process_key`] 与合成按键重放共用）。
+    fn run_processor_chain(&mut self, key: &KeyEvent) -> bool {
+        let mut processors = std::mem::take(&mut self.processors);
+        let mut result = false;
+        for entry in processors.iter_mut() {
+            if !entry.is_enabled() {
+                continue;
+            }
+            match entry.component.process_key_event(self, key) {
+                ProcessResult::Rejected => break,
+                ProcessResult::Accepted => {
+                    result = true;
+                    break;
+                }
+                ProcessResult::Noop => continue,
+            }
+        }
+        self.processors = processors;
+        result
+    }
+
+    /// C++ `ConcreteEngine::ApplySchema`：换方案并重装配组件。
+    pub fn apply_schema(&mut self, schema_id: &str) -> bool {
+        match Schema::open_cached(&self.build_dir, schema_id) {
+            Some(schema) => {
+                self.schema = schema;
+                self.initialize_components();
+                self.context.clear();
+                // C++ `Schema::page_size` 是引擎级的：selector 翻页、c_api 菜单都读它
+                self.context.page_size = self.schema.page_size;
+                // C++ `engine.cc:377`：切成功后 `switcher_->SetActiveSchema()`，
+                // 记下"上次用的方案"与访问时间 —— 菜单里的方案排序靠它。
+                switcher::record_active_schema(self.user_dir.as_deref(), schema_id);
+                true
+            }
+            None => {
+                eprintln!("[engine] unknown schema: {schema_id}");
+                false
+            }
+        }
+    }
+
+    /// 登记一次方案切换请求（供 `switcher` 这类组件用）。
+    ///
+    /// 不能在组件里直接调 [`Self::apply_schema`]：那时 `processors` 列表正被
+    /// `mem::take` 在局部遍历，重建会写进 `self.processors`，但遍历结束又会被那份
+    /// 旧列表覆盖 —— 切换静默失效。登记后由 [`Self::process_key`] 统一执行。
+    pub fn request_schema(&mut self, schema_id: String) {
+        self.pending_schema = Some(schema_id);
+    }
+
+    /// C++ `Switcher::SelectNextSchema`：方案清单里的下一个方案。
+    ///
+    /// `key_binder` 的 `select: .next` 走这里（`key_binder.cc:155` 临时建一个
+    /// `Switcher` 再调它）。返回 `None` = 清单里只有一个方案。
+    pub fn next_schema_id(&self) -> Option<String> {
+        let switcher = Switcher::new(
+            self.default_config.clone(),
+            &self.build_dir,
+            self.user_dir.clone(),
+        );
+        switcher.next_schema(&self.schema.schema_id)
+    }
+
+    /// 设定开关（给组件之外的调用方复用）。
+    ///
+    /// C++ `set_option` 会发 `option_update_notifier` ⇒ `OnOptionUpdate` ⇒
+    /// `UpdateComponentConditions`——组件的 `when` 条件**立即**重算。漏了这一步,
+    /// 宿主经 API 切开关(简繁/西文中文)后,组件列表要等下一次按键才自愈。
+    pub fn set_option(&mut self, name: &str, value: bool) {
+        self.context.set_option(name, value);
+        self.refresh_component_conditions();
+        if self.context.is_composing() {
+            // C++ OnOptionUpdate:组字中 ⇒ `RefreshNonConfirmedComposition` ⇒ 重算
+            self.context.refresh_non_confirmed_composition();
+            self.compose();
+        }
+    }
+
+    /// C++ `ConcreteEngine::Compose`：caret 感知的重算入口。
+    ///
+    /// 三处必须与 C++ 一致：
+    /// 1. 参与组合的是 **caret 之前**的活动输入；
+    /// 2. caret 落在已确认段首尾且后面还有字符时，改用**整串** reset（给光标前后一起重算的机会）；
+    /// 3. `reset` 是**差量**的 —— 已确认段（`status >= Selected`）不会被后续编辑推翻。
+    pub fn compose(&mut self) {
+        let input = self.context.input.clone();
+        let caret = self.context.caret_pos.min(input.len());
+        {
+            let comp = &mut self.context.composition;
+            comp.reset(input.get(..caret).unwrap_or(&input));
+            if caret < input.len() && caret == comp.segmentation.confirmed_position() {
+                comp.reset(&input);
+            }
+        }
+        if input.is_empty() {
+            // C++ `Compose("")` 的落点：`Reset("")` 弹光旧段后 `Forward()` 补的
+            // 空段，会被 `CalculateSegmentation` 尾部的 `Trim()` 摘掉——组合最终
+            // 为**空**，`IsComposing()` 才回到 false（Esc 清场的判定就靠它）。
+            // 这里不能学 C++ 补空段再摘，直接清干净即可。
+            let comp = &mut self.context.composition;
+            comp.segmentation.segments.clear();
+            return;
+        }
+        self.calculate_segmentation(caret);
+        self.translate_segments();
+    }
+
+    /// C++ `ConcreteEngine::InitializeOptions`（`engine.cc:616-635`）：
+    /// 方案 `switches:` 里配了 `reset:` 的开关，引擎启动/换方案时落到 context
+    /// 选项——明月简体的 `zh_simp`（`reset: 1`）就靠它置真，simplifier 才会
+    /// 生效。此前没移植，所有开关选项默认 false，simplifier 永远不生效。
+    fn initialize_options(&mut self) {
+        let switches = crate::engine::switches::Switches::new(&self.schema.config);
+        for option in switches.all_options() {
+            if option.reset_value < 0 {
+                continue; // 没配 reset 的开关保持默认
+            }
+            let value = match option.kind {
+                crate::engine::switches::SwitchType::ToggleOption => option.reset_value != 0,
+                crate::engine::switches::SwitchType::RadioGroup => {
+                    option.option_index as i32 == option.reset_value
+                }
+            };
+            self.context.set_option(&option.option_name, value);
+        }
+    }
+
+    /// C++ `CalculateSegmentation`：让每个 segmentor 依次 `Proceed`，跑完一轮 `Forward`。
+    fn calculate_segmentation(&mut self, caret_pos: usize) {
+        // 同样的借用规避：把组件列表取到局部再遍历
+        let segmentors = std::mem::take(&mut self.segmentors);
+        let ctx = &mut self.context;
+        let view = SegmentorView {
+            ascii_mode: ctx.get_option("ascii_mode"),
+            full_shape: ctx.get_option("full_shape"),
+        };
+        // `commit_history` 与 `composition.segmentation` 是兄弟字段，分开借不必拷贝
+        // （C++ 的 `PunctSegmentor::Proceed` 也是直接读 `context()->commit_history()`）。
+        let history = &ctx.commit_history;
+        {
+            let segs = &mut ctx.composition.segmentation;
+            while !segs.has_finished() {
+                let start_pos = segs.current_start();
+                for entry in &segmentors {
+                    if !entry.is_enabled() {
+                        continue;
+                    }
+                    if !entry.component.proceed(segs, view, history) {
+                        break;
+                    }
+                }
+                // 没有任何推进 → 收手，否则死循环
+                if start_pos == segs.current_end() {
+                    break;
+                }
+                // caret 之后只允许多一段
+                if start_pos >= caret_pos {
+                    break;
+                }
+                if !segs.has_finished() {
+                    segs.forward();
+                }
+            }
+            if !segs.segments.is_empty()
+                && !segs
+                    .segments
+                    .last()
+                    .map_or(false, |s| s.has_tag("placeholder"))
+            {
+                segs.trim();
+            }
+            if !segs.segments.is_empty()
+                && segs
+                    .segments
+                    .last()
+                    .map_or(false, |s| s.status >= SegStatus::Selected)
+            {
+                segs.forward();
+            }
+        }
+        self.segmentors = segmentors;
+    }
+
+    /// C++ `TranslateSegments`：逐段取子串喂给每个 translator，候选偏移回绝对位置。
+    fn translate_segments(&mut self) {
+        let prof = crate::engine::runtime::prof_enabled();
+        let t0 = if prof { Some(std::time::Instant::now()) } else { None };
+        let mut translators = std::mem::take(&mut self.translators);
+        let input = self.context.composition.segmentation.input.clone();
+        // translator 要读的运行期开关（`full_shape` 之类）在这里同步一次 ——
+        // 它们的 `query` 拿不到 `Context`（会和 `&mut segments` 借冲突）。
+        for entry in &mut translators {
+            entry.component.sync_context(&self.context);
+        }
+        // 提交历史要按值拷一份：`segs` 借的是 `self.context` 的可变字段，
+        // 不能再同时借 `self.context.commit_history`（最多 20 条，拷贝可忽略）。
+        let history = self.context.commit_history.clone();
+        let segs = &mut self.context.composition.segmentation.segments;
+        for seg in segs.iter_mut() {
+            if seg.status >= SegStatus::Guess {
+                continue;
+            }
+            if crate::dbg_on() {
+                eprintln!(
+                    "[dbg_trans] input={input:?} seg {}:{} tags={:?} prompt={:?}",
+                    seg.start, seg.end, seg.tags, seg.prompt
+                );
+            }
+            let len = seg.end.saturating_sub(seg.start);
+            let Some(text) = input.get(seg.start..seg.start + len) else {
+                continue;
+            };
+            if text.is_empty() {
+                continue;
+            }
+            let menu = Menu::new();
+            // 兜底候选（`echo_translator`）：**只在正经候选全空时**才进菜单。
+            // C++ 里这件事由 `EchoTranslation::Compare` 检查 `other->exhausted()`
+            // 完成，LRN 没有翻译器之间的协商通道，所以在这里延后合并。
+            let mut fallback: Vec<Candidate> = Vec::new();
+            let mut has_main = false;
+            // 段标签决定翻译器是否认领这段（C++ `segment.HasAnyTagIn(tags_)`）——
+            // 标签现在由 translator 自己从 `segment.tags` 读，不再单独传。
+            for entry in &mut translators {
+                if !entry.is_enabled() {
+                    continue;
+                }
+                let is_fallback = entry.component.is_fallback();
+                if is_fallback {
+                    // echo_translator 至多一条候选,急切取(代价可忽略);
+                    // 候选自带绝对偏移(echo 收 segment 自己算)。
+                    if let Some(mut translation) = entry.component.query(text, seg, &history) {
+                        let mut pos = 0;
+                        while let Some(c) = translation.peek() {
+                            fallback.push(c);
+                            translation.next();
+                            pos += 1;
+                            if pos > 4 { break; } // echo 至多几条,防御
+                        }
+                    }
+                    continue;
+                }
+                // 懒化管线:翻译器直接交出流式 Translation(Menu 内部归并)。
+                match entry.component.query(text, seg, &history) {
+                    Some(translation) => {
+                        has_main = true;
+                        menu.add_translation(translation);
+                    }
+                    None => continue,
+                }
+            }
+            if !has_main && !fallback.is_empty() {
+                menu.add_translation(Box::new(crate::engine::gear::translation::VecTranslation::new(fallback)));
+            }
+            seg.menu = Some(menu);
+            seg.status = SegStatus::Guess;
+            seg.selected_index = 0;
+        }
+        self.translators = translators;
+        if let Some(t0) = t0 {
+            crate::engine::runtime::prof_add(crate::engine::runtime::ProfSlot::Translate, t0);
+        }
+        self.apply_filters();
+    }
+
+    /// C++ `TranslateSegments` 里 `menu->AddFilter(...)` 那段：逐段套用 filter 链。
+    fn apply_filters(&mut self) {
+        if self.filters.is_empty() {
+            return;
+        }
+        let prof = crate::engine::runtime::prof_enabled();
+        let t0 = if prof { Some(std::time::Instant::now()) } else { None };
+        let n = self.context.composition.segmentation.segments.len();
+        for i in 0..n {
+            // 把该段的 `menu` 所有权先 `take` 出来：否则 `apply` 要借 `&self.context`
+            // （不可变）的同时，`seg` 还持有 `self.context` 字段的可变借用，会冲突。
+            let Some(menu) = self
+                .context
+                .composition
+                .segmentation
+                .segments
+                .get_mut(i)
+                .and_then(|seg| seg.menu.take())
+            else {
+                continue;
+            };
+            // 这一段该套哪些 filter
+            // `apply` 取 `&mut self`：`Context` 不可变借用与 `filters` 可变借用是
+            // 不同字段，分开绑一次就能同时用。
+            let context = &self.context;
+            let filters = &mut self.filters;
+            let applicable: Vec<bool> = filters
+                .iter_mut()
+                .map(|entry| {
+                    let seg = &context.composition.segmentation.segments[i];
+                    entry.is_enabled() && entry.component.applies_to_segment(context, seg)
+                })
+                .collect();
+            for (entry, applies) in filters.iter_mut().zip(applicable) {
+                if !applies {
+                    continue;
+                }
+                if prof {
+                    let tf = std::time::Instant::now();
+                    menu.add_filter(context, entry.component.as_mut());
+                    crate::engine::runtime::prof_filter(&entry.name, tf.elapsed().as_nanos() as u64);
+                } else {
+                    menu.add_filter(context, entry.component.as_mut());
+                }
+            }
+            self.context.composition.segmentation.segments[i].menu = Some(menu);
+        }
+        if let Some(t0) = t0 {
+            crate::engine::runtime::prof_add(crate::engine::runtime::ProfSlot::Filters, t0);
+        }
+    }
+
+    /// 已装配的 processor 名单（诊断用：验证 `engine/processors` 真的被读进来了）。
+    pub fn processor_names(&self) -> Vec<&str> {
+        self.processors.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    /// 已装配的 translator 名单。
+    pub fn translator_names(&self) -> Vec<&str> {
+        self.translators.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    /// 已装配的 segmentor 名单。
+    pub fn segmentor_names(&self) -> Vec<&str> {
+        self.segmentors.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    /// 已装配的 filter 名单。
+    pub fn filter_names(&self) -> Vec<&str> {
+        self.filters.iter().map(|e| e.name.as_str()).collect()
+    }
+
+    pub fn schema_id(&self) -> &str {
+        &self.schema.schema_id
+    }
+
+    pub fn schema_name(&self) -> &str {
+        &self.schema.schema_name
+    }
+
+    pub fn composition(&self) -> &Composition {
+        &self.context.composition
+    }
+
+    /// 测试专用：不加载方案的空引擎（处理器链与翻译器链为空）。
+    #[cfg(test)]
+    pub fn empty_for_test() -> Engine {
+        Engine {
+            schema: std::sync::Arc::new(Schema::empty_for_test()),
+            context: Context::new(),
+            translators: Vec::new(),
+            processors: Vec::new(),
+            segmentors: Vec::new(),
+            filters: Vec::new(),
+            synthetic_queue: std::collections::VecDeque::new(),
+            replaying_synthetic: false,
+            build_dir: std::path::PathBuf::new(),
+            data_roots: Vec::new(),
+            default_config: serde_json::Value::Object(serde_json::Map::new()),
+            user_dir: None,
+            pending_schema: None,
+        }
+    }
+}

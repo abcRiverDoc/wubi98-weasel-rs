@@ -1,0 +1,9 @@
+[package]
+name = "weasel-deploy-check"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 - 纯 Rust 装机自检：检测 .new 残留（未重启=旧件在跑）+ 五件 md5 对照 CORE_FILES.md5。零第三方依赖。"
+
+[[bin]]
+name = "weasel_deploy_check"
+path = "src/main.rs"

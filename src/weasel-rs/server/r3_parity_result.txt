@@ -1,0 +1,23 @@
+keys=[6B, 68, 6C, 67] step1 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67] step2 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67] step3 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67] step4 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67, 20] step1 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67, 20] step2 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67, 20] step3 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67, 20] step4 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[6B, 68, 6C, 67, 20] step5 handled=true real_lines=9 rust_lines=9 => PASS
+keys=[5C, 31, 32, 33, 34] step1 handled=true real_lines=10 rust_lines=10 => PASS
+keys=[5C, 31, 32, 33, 34] step2 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[5C, 31, 32, 33, 34] step3 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[5C, 31, 32, 33, 34] step4 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[5C, 31, 32, 33, 34] step5 handled=true real_lines=11 rust_lines=11 => PASS
+keys=[5C, 31, 32, 33, 34, 3B] step1 handled=true real_lines=10 rust_lines=10 => PASS
+keys=[5C, 31, 32, 33, 34, 3B] step2 handled=false => SKIP（传输层空响应）
+keys=[5C, 31, 32, 33, 34, 3B] step3 handled=false => SKIP（传输层空响应）
+keys=[5C, 31, 32, 33, 34, 3B] step4 handled=false => SKIP（传输层空响应）
+keys=[5C, 31, 32, 33, 34, 3B] step5 handled=false => SKIP（传输层空响应）
+keys=[5C, 31, 32, 33, 34, 3B] step6 handled=false => SKIP（传输层空响应）
+keys=[3B] step1 handled=true real_lines=9 rust_lines=9 => PASS
+
+==== R3 响应协议对拍: PASS=16 FAIL=0 SKIP=5 ====

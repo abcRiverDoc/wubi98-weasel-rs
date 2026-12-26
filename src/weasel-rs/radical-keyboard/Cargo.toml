@@ -1,0 +1,10 @@
+[package]
+name = "radical-keyboard"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 反查字根键盘的纯 Rust 逻辑层（R5 影子实现，未进包）"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

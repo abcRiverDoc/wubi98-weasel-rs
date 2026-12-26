@@ -1,0 +1,21 @@
+[package]
+name = "damao-deploy"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 · 部署器（纯 Rust，动态加载 rime.dll，替代 WeaselDeployer 的部署职责）"
+
+[[bin]]
+name = "damao-deploy"
+path = "src/main.rs"
+
+# 产物名对齐 WeaselDeployer.exe，供安装包/快捷方式直接替换。
+[[bin]]
+name = "WeaselDeployer"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

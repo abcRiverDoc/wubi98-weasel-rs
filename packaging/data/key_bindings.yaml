@@ -1,0 +1,78 @@
+# Rime key bindings
+# encoding: utf-8
+
+emacs_editing:
+  __append:
+    - { when: composing, accept: Control+p, send: Up }
+    - { when: composing, accept: Control+n, send: Down }
+    - { when: composing, accept: Control+b, send: Left }
+    - { when: composing, accept: Control+f, send: Right }
+    - { when: composing, accept: Control+a, send: Home }
+    - { when: composing, accept: Control+e, send: End }
+    - { when: composing, accept: Control+d, send: Delete }
+    - { when: composing, accept: Control+k, send: Shift+Delete }
+    - { when: composing, accept: Control+h, send: BackSpace }
+    - { when: composing, accept: Control+g, send: Escape }
+    - { when: composing, accept: Control+bracketleft, send: Escape }
+    - { when: composing, accept: Alt+v, send: Page_Up }
+    - { when: composing, accept: Control+v, send: Page_Down }
+
+move_by_word_with_tab:
+  __append:
+    - { when: composing, accept: ISO_Left_Tab, send: Shift+Left }
+    - { when: composing, accept: Shift+Tab, send: Shift+Left }
+    - { when: composing, accept: Tab, send: Shift+Right }
+
+paging_with_minus_equal:
+  __append:
+    - { when: has_menu, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+
+paging_with_comma_period:
+  __append:
+    - { when: paging, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
+
+paging_with_brackets:
+  __append:
+    - { when: paging, accept: bracketleft, send: Page_Up }
+    - { when: has_menu, accept: bracketright, send: Page_Down }
+
+numbered_mode_switch:
+  __append:
+    - { when: always, accept: Control+Shift+1, select: .next }
+    - { when: always, accept: Control+Shift+2, toggle: ascii_mode }
+    - { when: always, accept: Control+Shift+3, toggle: full_shape }
+    # 2026-12-07：原 Control+Shift+4 / dollar 绑定 simplification（简繁），
+    # 与「Ctrl+Shift+数字删候选」抢键，已删除；简繁只保留 Ctrl+Shift+P。
+    # 2026-12-23 fix32：extended_charset 已无代码读取（字符集开关为 GB2312），
+    # 删除失效绑定，避免与 Ctrl+Shift+数字（候选压制）语义混淆。
+    - { when: always, accept: Control+Shift+exclam, select: .next }
+    - { when: always, accept: Control+Shift+at, toggle: ascii_mode }
+    - { when: always, accept: Control+Shift+numbersign, toggle: full_shape }
+    # （同 fix32：Control+Shift+percent 旧绑定已失效，删除）
+
+windows_compatible_mode_switch:
+  __append:
+    - { when: always, accept: Shift+space, toggle: full_shape }
+    - { when: always, accept: Control+period, toggle: ascii_punct }
+
+optimized_mode_switch:
+  __append:
+    - { when: always, accept: Control+Shift+space, select: .next }
+    - { when: always, accept: Shift+space, toggle: ascii_mode }
+    - { when: always, accept: Control+comma, toggle: full_shape }
+    - { when: always, accept: Control+period, toggle: ascii_punct }
+    # 2026-12-23 fix32：simplification/extended_charset 已无代码读取，
+    # 实际方案由 wubi98_ci.schema.yaml 的 key_binder 显式绑定 new_spelling / GB2312。
+
+# rotate_candidate_with_tab (2026-11-11 补齐): default.yaml 的 selector 四个
+# 布局变体都 __include 这个节点, 但本文件原先没有定义, 于是 default.yaml 构建
+# 直接失败 (unresolved dependency), deploy() 返回失败态。
+# 按节点名补回「Tab 轮换候选」: Tab 右移高亮, Shift+Tab / ISO_Left_Tab 左移。
+rotate_candidate_with_tab:
+  __append:
+    - { when: has_menu, accept: Tab, send: Right }
+    - { when: has_menu, accept: ISO_Left_Tab, send: Left }
+    - { when: has_menu, accept: Shift+Tab, send: Left }
+

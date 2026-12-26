@@ -1,0 +1,64 @@
+SID=3355443201
+=== KEY 1 0x6B handled=1 ===
+action=status,ctx,config
+status.ascii_mode=0
+status.composing=1
+status.disabled=0
+status.full_shape=0
+status.schema_id=wubi98_ci
+ctx.preedit=k
+ctx.preedit.cursor=0,1,1
+ctx.cand=22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 中 0 0 0 0 1 口 0 0 1 川 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 2 0 0 1 3 0 0
+config.inline_preedit=1
+.
+
+=== KEY 2 0x68 handled=1 ===
+action=status,ctx,config
+status.ascii_mode=0
+status.composing=1
+status.disabled=0
+status.full_shape=0
+status.schema_id=wubi98_ci
+ctx.preedit=kh
+ctx.preedit.cursor=0,2,2
+ctx.cand=22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 贵 0 0 0 0 1 遗 0 0 1 蹭 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 2 0 0 1 3 0 0
+config.inline_preedit=1
+.
+
+=== KEY 3 0x6C handled=1 ===
+action=status,ctx,config
+status.ascii_mode=0
+status.composing=1
+status.disabled=0
+status.full_shape=0
+status.schema_id=wubi98_ci
+ctx.preedit=khl
+ctx.preedit.cursor=0,3,3
+ctx.cand=22 serialization::archive 20 0 0 0 0 0 1 0 0 1 0 0 0 1 盅 0 0 0 0 1 0 0  0 0 1 0 1 1 0 0
+config.inline_preedit=1
+.
+
+=== KEY 4 0x67 handled=1 ===
+action=status,ctx,config
+status.ascii_mode=0
+status.composing=1
+status.disabled=0
+status.full_shape=0
+status.schema_id=wubi98_ci
+ctx.preedit=khlg
+ctx.preedit.cursor=0,4,4
+ctx.cand=22 serialization::archive 20 0 0 0 0 0 1 0 0 6 0 0 0 2 中国 0 0 0 0 2 跑车 0 0 2 跨国 0 0 2 贵国 0 0 2 跳车 0 0 2 忠国 0 0 6 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 6 0 1 1 0 0 1 2 0 0 1 3 0 0 1 4 0 0 1 5 0 0 1 6 0 0
+config.inline_preedit=1
+.
+
+=== KEY 5 0x20 handled=1 ===
+action=commit,status,config
+commit=中国
+status.ascii_mode=0
+status.composing=0
+status.disabled=0
+status.full_shape=0
+status.schema_id=wubi98_ci
+config.inline_preedit=1
+.
+

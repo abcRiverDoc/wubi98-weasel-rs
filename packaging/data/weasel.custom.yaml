@@ -1,0 +1,22 @@
+customization:
+  distribution_code_name: Weasel
+  distribution_version: 1.0.0
+  generator: "Weasel::UIStyleSettings"
+  modified_time: "Sun Nov 16 10:00:00 2026"
+  rime_version: 1.17.0
+patch:
+  # ---------------------------------------------------------------------------
+  # 2026-11-16 定案（三份配置已全部统一，勿再分叉）：
+  # 共享 custom 不硬编码字体，也不写死 color_scheme/lighting。
+  #   · 写死字体键会盖掉界面设置写入 <用户>/weasel.custom.yaml 的值，
+  #     表现为「界面设定程序里改字体不生效」。
+  #   · 写死配色会让出厂主配置 weasel.yaml 的 sphere + graphite 球形布局失效，
+  #     并违反 bench/prepack_check.sh 的「custom 不得 hard-lock」断言。
+  # 外观真源＝data/weasel.yaml：
+  #   候选 姑苏行书 56 / 注释 98WB-0 20 / 序号 Microsoft YaHei 14 /
+  #   首候选序号色 0xFFFFC4A0。
+  # 反查拆解恢复 PUA 码位，由随包 98WB-0 字体显示，rime.dll 用
+  #   AddFontResourceExW(FR_PRIVATE) 进程内私有加载，不写系统字体目录。
+  # 用户覆盖＝<用户目录>/weasel.custom.yaml（界面设置写入，优先）。
+  # 历史注记：早期曾尝试把 PUA 离线换成真 Unicode（B 方案），已废弃；
+  #   98WB-0 字体经安全审计无 PE/脚本/URL，仅含 CFF/cmap/name 等标准表。

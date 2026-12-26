@@ -1,0 +1,75 @@
+# Rime default settings
+# encoding: utf-8
+
+config_version: '0.50'
+
+# 方案清单：五笔98（主）/ 拼音 / 英文
+schema_list:
+  - schema: wubi98_ci    # 标准98五笔
+  - schema: luna_pinyin  # 拼音
+  - schema: easy_en      # 英文输入法
+
+switcher:
+  caption: 〔方案選單〕
+  hotkeys:
+    - Control+Shift+m    # 2026-12-05 用户定案：Ctrl+Shift+M 切换方案
+    - Control+grave
+    - Control+Shift+grave
+    - F4
+  save_options:
+    - full_shape
+    - ascii_punct
+    # 2026-12-23 fix32：simplification / extended_charset 已无代码读取，移除。
+    - zh_hant
+    - zh_hans
+    - zh_hant_tw
+  fold_options: true
+  abbreviate_options: true
+  option_list_separator: '／'
+
+menu:
+  page_size: 5
+
+punctuator:
+  full_shape:
+    __include: punctuation:/full_shape
+  half_shape:
+    __include: punctuation:/half_shape
+
+key_binder:
+  bindings:
+    __patch:
+      - key_bindings:/emacs_editing
+      - key_bindings:/paging_with_minus_equal
+      - key_bindings:/paging_with_comma_period
+      - key_bindings:/numbered_mode_switch
+
+selector:
+  __patch:
+    bindings:
+      __include: key_bindings:/rotate_candidate_with_tab
+    linear/bindings:
+      __include: key_bindings:/rotate_candidate_with_tab
+    vertical/bindings:
+      __include: key_bindings:/rotate_candidate_with_tab
+    vertical/linear/bindings:
+      __include: key_bindings:/rotate_candidate_with_tab
+
+recognizer:
+  patterns:
+    email: "^[A-Za-z][-_.0-9A-Za-z]*@.*$"
+    uppercase: "[A-Z][-_+.'0-9A-Za-z]*$"
+    url: "^(www[.]|https?:|ftp[.:]|mailto:|file:).*$|^[a-z]+[.].+$"
+
+ascii_composer:
+  good_old_caps_lock: false
+  switch_key:
+    # 2026-11-17 用户定案：单击 Shift = 上屏当前已输入的英文字母 + 切英文输入。
+    # commit_code：提交 raw_keys 后翻转 ascii_mode。引擎已修「提交后清账」，
+    # 不会再把历次输入累积成「一大串」一起上屏。
+    Shift_L: commit_code
+    Shift_R: commit_code
+    Control_L: noop
+    Control_R: noop
+    Caps_Lock: clear
+    Eisu_toggle: clear

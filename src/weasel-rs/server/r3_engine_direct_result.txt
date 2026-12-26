@@ -1,0 +1,7 @@
+step1 0x6B handled=true preedit="k" cands=["中", "口", "川"]
+step2 0x68 handled=true preedit="kh" cands=["贵", "遗", "蹭"]
+step3 0x6C handled=true preedit="khl" cands=["盅"]
+step4 0x67 handled=true preedit="khlg" cands=["中国", "跑车", "跨国", "贵国", "跳车", "忠国"]
+step5 0x20 handled=true commit=Some("中国")
+
+==== R3 引擎直连: PASS=5 FAIL=0 ====

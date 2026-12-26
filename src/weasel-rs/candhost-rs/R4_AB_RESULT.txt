@@ -1,0 +1,51 @@
+R4 渲染进程 Rust 化 · A/B 验证原始证据（2026-12-06）
+回退点：./版本快照_1.0.0_20261206（MANIFEST 107 OK / CORE 9 OK）
+边界：以下全部为影子实现，未进包、未注册、未替换任何在跑组件。
+
+== 1. 共享内存布局单测（cargo test -p candhost-rs --offline）==
+test layout_tests::dump_and_assert_layout ... ok
+BallSM size=1200  x0=0 r=16 selected=28 text=32 seq=160 comment=176
+CandSM size=19628 magic=0 ready=4 seq=8 ack=12 cmd=16 x=20 y=24 w=28 h=32 count=36 hostpid=40 hud=44 face=300 balls=428
+GpuBall size=56   text=16 seq=24 r=32 selected=44 comment=48
+对照 probe/_gputest/cand_sm.h + weasel_gpu.cpp 的 C++ 结构：逐字段 offset 一致。
+
+== 2. 协议级 A/B（r4_protocol_probe.exe，PowerShell）==
+[C++   ] ready=true @322ms / SHOW ack=true ack_seq=1 @372ms cmd_consumed=true
+[C++   ] HIDE  ack=true ack_seq=2 @423ms cmd_consumed=true / SHUTDOWN exited=true @474ms
+[C++   ] SUMMARY ready=1 show=1 hide=1 exit=1
+[RUST  ] ready=true @323ms / SHOW ack=true ack_seq=1 @374ms cmd_consumed=true
+[RUST  ] HIDE  ack=true ack_seq=2 @424ms cmd_consumed=true / SHUTDOWN exited=true @475ms
+[RUST  ] SUMMARY ready=1 show=1 hide=1 exit=1
+结论：两版逐阶段相差 <=1ms，回执/命令消费/退出行为一致。
+
+== 3. GPU 日志证据链 ==
+C++ : 预热 rc=0 耗时=250ms → show ok n=1 400x60 @ 200,300 → 唤醒 cmd=2 ack=1 → 唤醒 cmd=3 ack=2 → 收到 shutdown → 退出
+Rust: 预热 rc=0 → show ok n=1 400x60 @ 200,300 (seq=1) → HIDE ack seq=2 → 收到 shutdown → 退出
+结论：Rust 版 LoadLibraryW(weasel_gpu64.dll) 动态加载成功，GpuShowFrame 真实绘制并返回 0。
+
+== 4. 像素级 A/B（r4_pixel_ab.py，PIL）==
+帧数据：3 候选「可能/可以/能力」+ 字根注释「丁口厶月/丁口ㄙ又/厶月匕」，425x206 @ 300,250，首候选高亮。
+输出：out/r4_ab_20261206/r4_cpp.bmp / r4_rs.bmp（均 660x430 抓屏）
+候选窗区域 (0,0)-(660,220)：差异 bbox=None —— 逐像素全等。
+整图：DIFF pixels=211/283800 (0.0743%) maxdiff=221 bbox=(20,372,38,390)
+差异区定位：y=372~390 位于截图底部，为两次抓屏瞬间的鼠标光标位置差异，不在候选窗内容区。
+结论：Rust 外壳 + C++ GPU DLL 的像素输出与 C++ candhost 一致。
+
+== 5. 性能级 A/B（r4_perf_probe.exe，PowerShell，各 3 轮 × 40 帧）==
+[C++   ] ready=294/280/295ms  首帧=34.32/27.78/29.40ms  中位=1.37/1.39/1.60ms  p90≈3.1ms
+[RUST  ] ready=301/297/301ms  首帧=26.22/26.45/25.22ms  中位=0.99/0.97/0.99ms  p90≈1.4ms
+结论：Rust 版首帧中位 26.22ms 略快于 C++ 29.40ms；帧中位 0.99ms 快于 C++ 1.39ms（约 0.4ms）；p90 更平稳。差异来自进程外壳开销（C++ 版每次唤醒写诊断日志落盘，Rust 日志精简），渲染两版共用同一 GPU DLL、像素已验全等。R4 验收门禁「首帧/中位延迟不劣化」通过。
+
+== 复跑命令 ==
+# PowerShell（命名管道/共享内存需 PowerShell，Git Bash 看不到）
+$d = ".\out\r4_ab_20261206"
+& "$d\r4_protocol_probe.exe" "$d\candhost64_cpp.exe" "CPP"
+& "$d\r4_protocol_probe.exe" "$d\candhost64-rs.exe" "RUST"
+# Bash（截图比对）
+python "./out/r4_ab_20261206/r4_pixel_ab.py"
+
+== 产物清单（隔离目录 out/r4_ab_20261206/）==
+candhost64_cpp.exe   —— 1.0.0 出包 C++ 候选渲染进程（静态链接 GPU）
+candhost64-rs.exe    —— Rust 进程外壳（动态加载 GPU DLL）
+weasel_gpu64.dll     —— 与出包同版 GPU 渲染 DLL
+r4_protocol_probe.exe / r4_pixel_ab.py / r4_*.bmp —— 探针与证据

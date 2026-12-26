@@ -1,0 +1,46 @@
+[package]
+name = "weasel-tsf-rs"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98 TSF 文本服务（Rust 版，阶段 A 骨架）"
+
+[lib]
+name = "weasel_tsf_rs"
+# cdylib 是产物 weaselx64_rs.dll；rlib 便于本机跑单元测试
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(windows)'.dependencies]
+# D2D 渐变属性用 `Vector2`，windows crate 不重新导出它，只能直接依赖
+windows-numerics = "0.3"
+# IPC 客户端复用 weasel_core 的 PipeClient（rlib），不自己重写管道。
+weasel_core = { path = "../weasel_core" }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_Ole",
+    "Win32_UI_TextServices",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Accessibility",
+    "Win32_UI_HiDpi",
+] }
+# `#[implement]` 宏展开引用 `::windows_core`，必须直接依赖
+windows-core = "0.62"

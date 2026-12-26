@@ -1,0 +1,153 @@
+ECHO = true
+
+[CASE] 大写数字 ; 选第2候选
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x3B rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("壹仟贰佰叁拾肆元整"), switch_schema: false }
+  C++ : handled=true commit=Some("壹仟贰佰叁拾肆元整") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("壹仟贰佰叁拾肆元整"), switch_schema: false } commit=Some("壹仟贰佰叁拾肆元整")
+  => PASS
+
+[CASE] 大写数字 ' 选第3候选
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x27 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("一千二百三十四"), switch_schema: false }
+  C++ : handled=true commit=Some("一千二百三十四") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("一千二百三十四"), switch_schema: false } commit=Some("一千二百三十四")
+  => PASS
+
+[CASE] 大写数字 , 选第4候选
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2C rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("1234"), switch_schema: false }
+  C++ : handled=true commit=Some("1234") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("1234"), switch_schema: false } commit=Some("1234")
+  => PASS
+
+[CASE] 大写数字 空格选当前高亮（探针默认 idx=0）
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x20 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("壹仟贰佰叁拾肆"), switch_schema: false }
+  C++ : handled=true commit=Some("壹仟贰佰叁拾肆") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("壹仟贰佰叁拾肆"), switch_schema: false } commit=Some("壹仟贰佰叁拾肆")
+  => PASS
+
+[CASE] 大写数字 退格一位后 , 选原样
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x08 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2C rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("123"), switch_schema: false }
+  C++ : handled=true commit=Some("123") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("123"), switch_schema: false } commit=Some("123")
+  => PASS
+
+[CASE] Esc 取消后 ; 走引擎（范围外）
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x1B rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x3B rust=PassToEngine
+  C++ : handled=true commit=Some("；") preedit=""
+  Rust: decision=PassToEngine commit=None
+  => SKIP（交给 Rime 引擎，R1 不覆盖）
+
+[CASE] 小数点退出数字模式（范围外）
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2E rust=PassToEngine
+  C++ : handled=true commit=Some("。") preedit=""
+  Rust: decision=PassToEngine commit=None
+  => SKIP（交给 Rime 引擎，R1 不覆盖）
+
+[CASE] ~ 空组合空格上屏波浪号
+    0x7E rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x20 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("~"), switch_schema: false }
+  C++ : handled=true commit=Some("~") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("~"), switch_schema: false } commit=Some("~")
+  => PASS
+
+[CASE] 抬键不改变数字模式状态
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x3B^up rust=PassToEngine
+    0x2C rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("1234"), switch_schema: false }
+  C++ : handled=true commit=Some("1234") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("1234"), switch_schema: false } commit=Some("1234")
+  => PASS
+
+[CASE] 数字串超过12位只取前12位
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x35 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x36 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x37 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x38 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x39 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x30 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x33 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x34 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x35 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2C rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("123456789012"), switch_schema: false }
+  C++ : handled=true commit=Some("123456789012") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("123456789012"), switch_schema: false } commit=Some("123456789012")
+  => PASS
+
+[CASE] 全零数字串选原样候选
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x30 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x30 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x30 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x30 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2C rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("0000"), switch_schema: false }
+  C++ : handled=true commit=Some("0000") preedit=""
+  Rust: decision=Handled { clear_composition: false, refresh_ui: true, forced_commit: Some("0000"), switch_schema: false } commit=Some("0000")
+  => PASS
+
+[CASE] 退格到空后退出数字模式（范围外）
+    0x5C rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x31 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x32 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x08 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x08 rust=Handled { clear_composition: false, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x2C rust=PassToEngine
+  C++ : handled=true commit=Some("，") preedit=""
+  Rust: decision=PassToEngine commit=None
+  => SKIP（交给 Rime 引擎，R1 不覆盖）
+
+[CASE] ~ 后数字退出以形查音（范围外）
+    0x7E rust=Handled { clear_composition: true, refresh_ui: true, forced_commit: None, switch_schema: false }
+    0x6B rust=PassToEngine
+    0x31 rust=PassToEngine
+  C++ : handled=false commit=None preedit=""
+  Rust: decision=PassToEngine commit=None
+  => SKIP（交给 Rime 引擎，R1 不覆盖）
+
+==== 影子双跑结果: PASS=9 FAIL=0 SKIP=4 ====

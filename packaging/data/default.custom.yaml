@@ -1,0 +1,21 @@
+customization:
+  distribution_code_name: Weasel
+  distribution_version: 1.0.0.0
+  generator: "Rime::SwitcherSettings"
+  modified_time: "Mon Nov 16 09:45:00 2026"
+  rime_version: 1.17.0
+patch:
+  # 2026-12-05 用户定案（覆盖 11-16「拼音不作为方案」的旧口径）：
+  # 方案选单设定 = 三个可用方案，五笔 / 拼音 / 英文输入法，用 Ctrl+Shift+M 循环切换。
+  # 三者都随包分发（schema/<id>/ + dict/<id>/ 齐全），可正常打字。
+  # wb_spelling 是字根注解用的伪方案（不能打字），不进本清单、不进菜单；
+  # 它仍留在 schema/schema.yaml 供反查词库编译。
+  schema_list:
+    - {schema: wubi98_ci}    # 标准98五笔
+    - {schema: luna_pinyin}  # 拼音
+    - {schema: easy_en}      # 英文输入法
+  switcher:
+    hotkeys:
+      - Control+Shift+m      # 用户定案：Ctrl+Shift+M 切换方案
+      - Control+grave
+      - F4

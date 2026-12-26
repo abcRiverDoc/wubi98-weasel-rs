@@ -1,0 +1,26 @@
+[package]
+name = "weasel-server-rs"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98服务端决策内核（Rust 影子实现，R1 阶段，未接入出包）"
+
+[lib]
+name = "weasel_server_rs"
+path = "src/lib.rs"
+crate-type = ["lib"]
+
+[profile.release]
+opt-level = 3
+strip = true
+
+# 响应协议转义统一复用 weasel_core::ipc_wire::escape（原先只在 dev 依赖里）。
+[dependencies]
+weasel_core = { path = "../weasel_core" }
+
+# 影子双跑探针用：只在 cargo test / --example 时拉真实管道客户端。
+# 注意：Windows 管道在 Git Bash 下不可见，探针 exe 必须用 PowerShell 运行。
+[dev-dependencies]
+# 引擎直连验证用：直接依赖 Rust 引擎原生 API（不经 C++ 服务端 / 不经 DLL FFI）。
+librime-next = { path = "../../rime-next" }
+# round-trip 验证用：前端实际使用的 boost 候选解析器。
+weasel-tsf-rs = { path = "../tsf" }

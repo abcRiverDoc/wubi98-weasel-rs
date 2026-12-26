@@ -1,0 +1,6 @@
+# 五笔98：新电脑安装后命令直通车默认开启，无需手工改配置。
+# 安装器只补缺不覆盖；用户已有的 weasel.custom.yaml 保持原样。
+# 想关闭时把下面的 true 改成 false（或删掉本段），服务端会读取这里。
+patch:
+  command_direct:
+    enabled: true

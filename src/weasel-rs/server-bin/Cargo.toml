@@ -1,0 +1,60 @@
+[package]
+name = "weasel-server-bin"
+version = "1.0.0"
+edition = "2021"
+description = "五笔98 Rust 服务端进程（完整替换 C++ WeaselServer.exe）"
+
+[[bin]]
+name = "WeaselServer"
+path = "src/main.rs"
+
+[[bin]]
+name = "dict_tool"
+path = "src/bin/dict_tool.rs"
+
+[[example]]
+name = "verify_cand_parity"
+path = "examples/verify_cand_parity.rs"
+
+[dependencies]
+# IPC 管道底座（PipeServer 已在 weasel_core 实现，消息模式 + 多实例）。
+weasel_core = { path = "../weasel_core" }
+# 服务端决策内核（~ / \ / F4 切换 / 响应协议 / 候选序列化）。
+weasel-server-rs = { path = "../server" }
+# 进程内 Rust 引擎（rime.dll 同源，直接调 RimeApi 函数指针表）。
+librime-next = { path = "../../rime-next" }
+# Ctrl+/ 词典反查：与 weasel_core 的覆盖库同款 bundled SQLite，无需外部 dll。
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+# dict_tool：dict_query.json 正读写 + 原子替换，避免手工拼字符串写坏用户配置。
+serde_json = "1.0"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Pipes",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Environment",
+    "Win32_System_SystemServices",
+    "Win32_Globalization",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_Gdi",
+] }
+
+[dev-dependencies]
+# 验证候选格式对前端解析器等价。
+weasel-tsf-rs = { path = "../tsf" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

@@ -1,0 +1,193 @@
+
+========== 五笔 khlg + 空格 ==========
+--- 第1键 0x6B handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=k
+  ctx.preedit.cursor=0,1,1
+  ctx.cand=<139 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 中 0 0 0 0 1 口 0 0 1 川 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 
+  config.inline_preedit=1
+  .
+--- 第2键 0x68 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=kh
+  ctx.preedit.cursor=0,2,2
+  ctx.cand=<139 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 贵 0 0 0 0 1 遗 0 0 1 蹭 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 
+  config.inline_preedit=1
+  .
+--- 第3键 0x6C handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=khl
+  ctx.preedit.cursor=0,3,3
+  ctx.cand=<89 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 1 0 0 0 1 盅 0 0 0 0 1 0 0  0 0 1 0 1 1 0 0
+  config.inline_preedit=1
+  .
+--- 第4键 0x67 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=khlg
+  ctx.preedit.cursor=0,4,4
+  ctx.cand=<232 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 6 0 0 0 2 中国 0 0 0 0 2 跑车 0 0 2 跨国 0 0 2 贵国 0 0 2 跳车 0 0 2 忠国 0 0 6 0 0  0 
+  config.inline_preedit=1
+  .
+--- 第5键 0x20 handled=true ---
+  action=commit,status,config
+  commit=中国
+  status.ascii_mode=0
+  status.composing=0
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  config.inline_preedit=1
+  .
+
+========== 五笔 khlg 出候选 ==========
+--- 第1键 0x6B handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=k
+  ctx.preedit.cursor=0,1,1
+  ctx.cand=<139 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 中 0 0 0 0 1 口 0 0 1 川 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 
+  config.inline_preedit=1
+  .
+--- 第2键 0x68 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=kh
+  ctx.preedit.cursor=0,2,2
+  ctx.cand=<139 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 3 0 0 0 1 贵 0 0 0 0 1 遗 0 0 1 蹭 0 0 3 0 0  0 0 0  0 0 0  0 0 3 0 1 1 0 0 1 
+  config.inline_preedit=1
+  .
+--- 第3键 0x6C handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=khl
+  ctx.preedit.cursor=0,3,3
+  ctx.cand=<89 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 1 0 0 0 1 盅 0 0 0 0 1 0 0  0 0 1 0 1 1 0 0
+  config.inline_preedit=1
+  .
+--- 第4键 0x67 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=khlg
+  ctx.preedit.cursor=0,4,4
+  ctx.cand=<232 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 6 0 0 0 2 中国 0 0 0 0 2 跑车 0 0 2 跨国 0 0 2 贵国 0 0 2 跳车 0 0 2 忠国 0 0 6 0 0  0 
+  config.inline_preedit=1
+  .
+
+========== 大写数字 \1234 ; ==========
+--- 第1键 0x5C handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=
+  ctx.preedit.cursor=0,0,0
+  config.inline_preedit=1
+  .
+--- 第2键 0x31 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=
+  ctx.preedit.cursor=0,0,0
+  ctx.cand=<168 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 4 0 0 0 1 壹 0 0 0 0 3 壹元整 0 0 1 一 0 0 1 1 0 0 4 0 0  0 0 0  0 0 0  0 0 0  0
+  config.inline_preedit=1
+  .
+--- 第3键 0x32 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=
+  ctx.preedit.cursor=0,0,0
+  ctx.cand=<184 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 4 0 0 0 3 壹拾贰 0 0 0 0 5 壹拾贰元整 0 0 2 十二 0 0 2 12 0 0 4 0 0  0 0 0  0 0 0  0 
+  config.inline_preedit=1
+  .
+--- 第4键 0x33 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=
+  ctx.preedit.cursor=0,0,0
+  ctx.cand=<206 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 4 0 0 0 5 壹佰贰拾叁 0 0 0 0 7 壹佰贰拾叁元整 0 0 5 一百二十三 0 0 3 123 0 0 4 0 0  0 0 0  0
+  config.inline_preedit=1
+  .
+--- 第5键 0x34 handled=true ---
+  action=status,ctx,config
+  status.ascii_mode=0
+  status.composing=1
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  ctx.preedit=
+  ctx.preedit.cursor=0,0,0
+  ctx.cand=<225 chars> 22 serialization::archive 20 0 0 0 0 0 1 0 0 4 0 0 0 7 壹仟贰佰叁拾肆 0 0 0 0 9 壹仟贰佰叁拾肆元整 0 0 7 一千二百三十四 0 0 4 1234 0 0 4 0 0  0
+  config.inline_preedit=1
+  .
+--- 第6键 0x3B handled=true ---
+  action=commit,status,config
+  commit=壹仟贰佰叁拾肆元整
+  status.ascii_mode=0
+  status.composing=0
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  config.inline_preedit=1
+  .
+
+========== 标点 ; 单独 ==========
+--- 第1键 0x3B handled=true ---
+  action=commit,status,config
+  commit=；
+  status.ascii_mode=0
+  status.composing=0
+  status.disabled=0
+  status.full_shape=0
+  status.schema_id=wubi98_ci
+  config.inline_preedit=1
+  .

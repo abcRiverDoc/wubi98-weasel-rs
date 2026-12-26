@@ -1,0 +1,15 @@
+START_SESSION sid=1
+KEY 0x6B result=1 bodylen=554
+KEY 0x68 result=1 bodylen=556
+KEY 0x6C result=1 bodylen=526
+KEY 0x67 result=1 bodylen=620
+HIGHLIGHT_CAND result=0 bodylen=620
+CHANGE_PAGE result=0 bodylen=620
+FOCUS_IN result=0 bodylen=4
+FOCUS_OUT result=0 bodylen=4
+COMMIT_COMPOSITION result=0 bodylen=4
+SELECT_CAND result=0 bodylen=4
+CLEAR_COMPOSITION result=0 bodylen=4
+ECHO result=1
+START_MAINT result=0
+END_MAINT result=0

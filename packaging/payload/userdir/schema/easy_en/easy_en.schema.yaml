@@ -1,0 +1,85 @@
+# Rime schema
+# vim: set sw=2 sts=2 et:
+# encoding: utf-8
+
+schema:
+  id: easy_en
+  name: Easy English
+
+  # 2026-11-23：托盘图标随方案切换（五/中/英）
+  icon: "icons/en.ico"
+  version: "0.2"
+  author:
+    - Patrick <ipatrickmac@gmail.com>
+  description:
+    Easy English
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ abc, a b c ]
+  - name: ascii_punct
+    #states: [ 半, 全 ]
+    #states: [ ▫, ▪ ]
+    states: [ 。，, ．， ]
+  - name: _hide_comment
+    reset: 0
+    states: [ ＝, — ]
+  - name: _hide_key_hint
+    reset: 0
+    states: [ A⁻, A ]
+#  - name: _hide_candidate
+  #  reset: 0
+    #states: [ A⁻, A ]
+    
+engine:
+  processors:
+    - ascii_composer
+    # 2026-11-21：`switcher` 已移除。F4 / Ctrl+Shift+M 方案切换由服务端在
+    # ProcessKeyEvent 直接拦截（Rime C API select_schema），不经过引擎处理器链；
+    # 引擎里的 switcher 是空桩，初始化时报 "error creating processor"。
+    - key_binder
+    - speller
+    - recognizer
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - matcher
+    - ascii_segmentor
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - table_translator
+    - punct_translator
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONMLKJIHGFEDCBA-_
+  delimiter: " '"
+  initials: "zyxwvutsrqponmlkjihgfedcba"
+  final: " "
+#  use_space: true
+translator:
+  dictionary: easy_en
+  spelling_hints: 9
+  comment_format:
+    - xform/(\<|^)\S+//
+
+key_binder:
+  import_preset: default
+  bindings:
+    - {accept: 8, send: Left, when: has_menu}
+    - {accept: 9, send: Right, when: has_menu}
+    - {accept: 0, send: "Shift+Delete", when: has_menu}
+    - {accept: comma, send: Page_Up, when: paging}
+    - {accept: period, send: Page_Down, when: has_menu}
+
+punctuator:
+  import_preset: default
+
+recognizer:
+  import_preset: default

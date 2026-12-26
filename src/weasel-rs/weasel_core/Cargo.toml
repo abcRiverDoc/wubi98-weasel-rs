@@ -1,0 +1,38 @@
+[package]
+name = "weasel_core"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98的核心逻辑（Rust）——前端/服务端从 C++ 迁移过来的部分"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "weasel_core"
+# cdylib 给 Windows 端用（C++ 通过 C ABI 调用）；rlib 便于单元测试与后续拆分。
+crate-type = ["cdylib", "rlib"]
+
+# 2026-11-24：覆盖库命令行工具（list / backup / restore / export / import）。
+# 对应上游 weasel PR #1955 的 `/dict` 子命令，但针对的是本项目的
+# candidate_overrides.db（覆盖库），不是 Rime 的 userdb —— 用户目录里没有 userdb。
+[[bin]]
+name = "dict_cli"
+path = "src/bin/dict_cli.rs"
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+# 本地缓存里已有 0.62.2 全套（离线可用）。
+# 只开需要的 feature：管道 / 文件 / 基础类型。多加 feature 会显著增加编译时间与体积。
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Pipes",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_System_IO",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1
+panic = "abort"

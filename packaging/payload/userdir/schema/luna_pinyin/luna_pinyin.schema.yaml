@@ -1,0 +1,135 @@
+# Rime schema
+# encode: utf-8
+# newline: lf
+#
+# 全拼（袖珍简化字拼音）—— 五笔98 的反查配套方案
+# ---------------------------------------------------------------------------
+# 2026-11-16（第二轮）定案变更：本方案**已并入主安装包**，
+# 不再单独下载 / 不再需要跑「安装-全拼反查.bat」。
+# 它由 <用户目录>/schema/schema.yaml 的 schemas 列表带入部署，
+# 因此随主程序装完就自动编译，z 前缀拼音反查开箱即用。
+#
+# 但它**不进 data/default.yaml 的 schema_list** ——
+# 用户定案是「拼音不作为输入方案」，所以它只在后台当词库，
+# 不出现在右下角的方案切换菜单里。想直接打全拼的话，
+# 在 default.custom.yaml 的 schema_list 里补一条 {schema: luna_pinyin} 即可。
+#
+# 为什么方案 id 必须叫 luna_pinyin：
+#
+#   wubi98_ci.schema.yaml 里的 `reverse_lookup`（z 前缀，〔拼音反查〕）
+#   和 `rvlk1`（以形查音）都把 `dictionary:` 写死成 `luna_pinyin`。
+#   本方案的 translator 也用 `luna_pinyin`，部署时就会把
+#   dict/luna_pinyin/luna_pinyin.dict.yaml 编译成
+#   build/luna_pinyin/luna_pinyin.{table,prism,reverse}.bin ——
+#   这三份产物正是上面两个反查翻译器要读的东西。
+#   换句话说：**装了这个方案，五笔里的 z 前缀拼音反查才会活**。
+#
+# 词库来源：rime/rime-pinyin-simp（袖珍简化字拼音）。
+#   916,166 条，带真实词频（过 111897 / 国 10112），反查排序才正常。
+#   官方 luna_pinyin.dict.yaml 没有词频，反查出来的候选顺序几乎是随机的。
+schema:
+  # 本仓库强制「方言单数」写法：`id:` 而不是 librime 原生的 `schema_id:`。
+  # 准入检查（lever/admit.rs 的 check_identity）见到 `schema_id` 会直接拒收，
+  # 而且 `id` 与 `schema_id` 同时写也会拒（归一化会静默丢掉 id）。
+  id: luna_pinyin
+  name: 全拼（反查用）
+
+  # 2026-11-23：托盘图标随方案切换（五/中/英）
+  icon: "icons/pin.ico"
+  version: "2024.02.10"
+  author:
+    - Rime Developers
+  description: |
+    明月拼音全拼方案。
+    兼作五笔98的 z 前缀拼音反查词库（wubi98_ci 的 reverse_lookup
+    与 rvlk1 都把 dictionary 指向 luna_pinyin）。
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中文, abc ]
+  - name: full_shape
+    reset: 0
+    states: [ 半角, 全角 ]
+  - name: ascii_punct
+    reset: 0
+    states: [ 。，, ．， ]
+
+engine:
+  processors:
+    - ascii_composer
+    # 2026-11-21：`switcher` 已移除。F4 / Ctrl+Shift+M 方案切换由服务端在
+    # ProcessKeyEvent 直接拦截（Rime C API select_schema），不经过引擎处理器链；
+    # 引擎里的 switcher 是空桩，初始化时报 "error creating processor"。
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - script_translator
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - abbrev/^([a-z]).+$/$1/
+    - abbrev/^([zcs]h).+$/$1/
+    - derive/^([nl])ue$/$1ve/
+    - derive/^([jqxy])u/$1v/
+    - derive/un$/uen/
+    - derive/ui$/uei/
+    - derive/iu$/iou/
+    - derive/([aeiou])ng$/$1gn/
+    - derive/([dtngkhrzcs])o(u|ng)$/$1o/
+    - derive/ong$/on/
+    - derive/ao$/oa/
+    - derive/([iu])a(o|ng?)$/a$1$2/
+
+translator:
+  # 单数方言 `dict:`（本仓库以它为准；编译器两种都认，见 deployment_tasks.rs
+  # 的 dict_or_dictionary）。与 wubi98_ci 的 reverse_lookup / rvlk1 指向同一个
+  # 词库 —— 部署时才会把 dict/luna_pinyin/luna_pinyin.dict.yaml 编译成
+  # build/luna_pinyin/luna_pinyin.{table,prism,reverse}.bin，
+  # 那三份产物正是五笔 z 前缀拼音反查要读的东西。
+  dict: luna_pinyin
+  # 2026-11-19：**整句保持开启**（用户定案：拼音打长句要一句上屏）。
+  # 参考数据：整句（Poet::run_dp）占拼音 process_key 的 65% —— 开着 1.0 ms/键，
+  # 关掉 0.20 ms/键（快 5 倍、比官方还快一倍）。**但那是拿功能换速度**，
+  # 关掉后打 nihaoma 只出词级候选、不再有「你好吗」。所以默认开着。
+  # 真要为速度关掉：下面两个 true 改 false，重新部署即可。
+  # 开关必须挂在变体下（translator/simp、translator/trad）——
+  # script_translator 由引擎自动拆成双变体，读配置走的是变体路径。
+  simp:
+    enable_sentence: true
+  trad:
+    enable_sentence: true
+  # 主安装包里没有 GB2312/GBK 字符集表，charset_filter 一律关掉：
+  # 打开会让 script_translator 在建表阶段依赖字符集数据，缺数据时整表为空。
+  enable_charset_filter: false
+  enable_encoder: false
+  enable_user_dict: true
+  preedit_format:
+    - xform/([nl])v/$1ü/
+    - xform/([nl])ue/$1üe/
+    - xform/([jqxy])v/$1u/
+
+
+punctuator:
+  import_preset: symbols
+
+key_binder:
+  bindings:
+  import_preset: default
+
+recognizer:
+  import_preset: default

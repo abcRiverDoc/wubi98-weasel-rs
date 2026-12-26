@@ -1,0 +1,13 @@
+# 命令直通车用户命令表
+# 格式：编码<TAB>说明<TAB>fg|bg|X|x<TAB>程序或路径[|参数]
+#   fg / X：前台执行，命令窗口获取焦点
+#   bg / x：后台执行，当前输入窗口保持焦点
+#   目标可以是 exe、文件、网址，或 @shared / @user / @terminal
+# 内置编码：oav ocm odn ogj ojs dcge；这里同编码会覆盖内置项。
+#   dcge 打开包内 YAML 编辑器，默认打开 %APPDATA%\Rime\dict\wubi98_ci 里的 yaml；
+#   新机找不到时按程序目录相对路径找，仍找不到会弹窗选择并记住路径。
+# 示例（去掉行首 # 即可生效，字段之间是制表符）：
+# js2	打开计算器	bg	calc.exe
+# note	打开记事本	fg	notepad.exe
+# dir	打开安装目录	fg	@shared
+# web	打开项目主页	fg	https://github.com/rime/weasel

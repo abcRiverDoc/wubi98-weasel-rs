@@ -1,0 +1,29 @@
+# 方案信息 —— 勾选清单 + 当前使用的方案。
+# 由部署流程自动生成；这里随包预置，让全新安装首次部署就能用。
+#
+# 这个分支（Weasel-Next / librime-next）**只认这份清单**，
+# default.yaml 里的 schema_list 不再作数。清单缺失时它会去扫
+# <数据根>/schema/** 重新生成；而随包文件是平铺的，扫不到 → 清单为空
+# → WorkspaceUpdate 直接返回失败 → build/ 里只剩一个 default.yaml，
+# 输入法完全无法启动。所以这份文件必须随包分发。
+#
+# 2026-11-16：luna_pinyin 并入主安装包，作用是「让词库被编译」——
+# manifest 里没有的方案，部署器根本不会去编 dict/luna_pinyin/*.dict.yaml，
+# 而 wubi98_ci 的 reverse_lookup（z 前缀）与 rvlk1（以形查音）都把
+# dictionary 写死成 luna_pinyin，不编译就永远是空的。
+#
+# 2026-11-19（用户要求）：拼音与英文改为**独立输入方案**，同时进
+# data/default.yaml 的 schema_list（显示在方案选单里），不再只当后台词库。
+#   - luna_pinyin：全拼（31 MB 词库，兼作 z 前缀反查）
+#   - easy_en    ：英文输入（ECDICT 48.4 万词条，LGPL-3.0，源自
+#                  BlindingDark/rime-easy-en）
+#
+# wb_spelling 是伪方案，不能打字，但反查数据库要靠它部署；它仍然
+# **不**进 schema_list，避免用户误选后没有 prism 而无候选。
+active: wubi98_ci
+schemas:
+  - wubi98_ci
+  - wubi98s
+  - wb_spelling
+  - luna_pinyin
+  - easy_en

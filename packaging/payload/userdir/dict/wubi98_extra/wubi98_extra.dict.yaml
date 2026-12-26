@@ -1,0 +1,12 @@
+# Rime dictionary: wubi98_extra
+# 由用户自定义加词维护；可手动加行，别删表头
+---
+name: wubi98_extra
+version: "1.0"
+sort: by_weight
+columns:
+  - code
+  - text
+  - weight
+  - stem
+...

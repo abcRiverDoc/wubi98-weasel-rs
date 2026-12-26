@@ -1,0 +1,3 @@
+# 应用级按键覆盖示例
+patch:
+  app_options/cmd.exe: {ascii_mode: false}

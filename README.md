@@ -293,7 +293,7 @@ AI 版安装包附带本地 llama.cpp 运行时（**需自行准备兼容的 GGU
 
 本品适用于 Windows 8.1 ~ Windows 11（32 位 / 64 位）。
 
-1. 从 [Releases](https://github.com/abcRiverDoc/wubi98-weasel-rs/releases) 下载安装包：
+1. 从 [Releases v0.1.0](https://github.com/abcRiverDoc/wubi98-weasel-rs/releases/tag/v0.1.0) 下载安装包：
    * `wubi98-weasel-ai.exe` —— 含本地 AI 补全运行时（需自行准备兼容的 GGUF 模型）
    * `wubi98-weasel-noai.exe` —— 纯五笔与联想，体积更小
 2. 双击安装，按提示完成注册；首次安装会显示「安装选项」对话框。

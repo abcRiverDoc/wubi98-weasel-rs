@@ -16,13 +16,13 @@ use std::os::raw::c_void;
 use std::sync::Mutex;
 
 const SCHEMES: [(&str, &str); 4] = [
-    ("wubi98_ci", "标准98五笔"),
+    ("wubi98_ci", "五笔98（标准98五笔）"),
     ("wubi98s", "五笔98整句"),
     ("luna_pinyin", "拼音"),
     ("easy_en", "英文输入法"),
 ];
 
-const SCHEME_COMMENT: [&str; 4] = ["标准98五笔", "拼音", "英文输入法", "系统"];
+const SCHEME_COMMENT: [&str; 4] = ["标准98五笔", "五笔98整句", "拼音", "英文输入法"];
 
 const ID_CHK_BASE: usize = 1001;
 const ID_RADIO_BASE: usize = 1101;

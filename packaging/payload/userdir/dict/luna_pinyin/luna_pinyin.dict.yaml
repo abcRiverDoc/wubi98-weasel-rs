@@ -8,6 +8,7 @@
 #   AOSP PinyinIME 派生：http://android.git.kernel.org/?p=platform/packages/inputmethods/PinyinIME.git
 #
 # 袖珍简化字拼音，用于 z 键拼音反查。
+#   * 旧库 = 青简「标准98五笔」py.dict.yaml（论坛语料扩充）裁剪而来；本文件经逐条
 #     比对是它的**精确子集**：z 反查用到的 中国/你好/国际/购物/中国人民/
 #     计算机/共和国/北京/上海/人民/中/国/过 等词条，拼音与 weight 与旧库
 #     逐字一致（例：中国 zhong guo 106588、中国人民 zhong guo ren min 1364）。

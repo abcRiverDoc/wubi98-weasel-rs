@@ -25,6 +25,10 @@ style:
   # 字号 56（用户定案）：曾试过 28 偏细，最终回到 56。
   font_face: "姑苏行书" #字体（用户定案：候选仍用姑苏）
   font_point: 56 #字体大小（用户定案：保持 56）
+  # fix68（2026-12-27）：候选首显延迟 ms；形码盲打可设 80~150 减少闪烁，0=关闭（默认）
+  candidate_delay: 0
+  # fix71（2026-12-27）：游戏宿主 pbShow=FALSE 却不自绘时强制显示外置候选窗，默认 false
+  force_external_candidate: false
   fullscreen: false #全屏
   horizontal: true #横排显示（true横排，false竖排）
   inline_preedit: true #嵌入式候选窗单行显示

@@ -17,9 +17,6 @@
 //! * 不 `FlushFileBuffers`（命名管道上它会阻塞到对端读取，而请求/响应本身就是同步点）
 //! * 消息大于缓冲时 `ReadFile` 报 `ERROR_MORE_DATA`，必须续读把剩余部分取完
 
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
-
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_IO_PENDING, ERROR_MORE_DATA, ERROR_PIPE_BUSY, HANDLE,
@@ -37,12 +34,8 @@ use windows::Win32::System::Pipes::{
 };
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, WaitForSingleObject};
 
-fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s)
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
+// fix79：wide 统一走 crate::util。
+use crate::util::wide;
 
 /// 拼管道名：`\\.\pipe\<user>\<name>`。与 C++ `GetPipeName()` 一致。
 pub fn pipe_path(user: &str, name: &str) -> String {
@@ -130,7 +123,7 @@ impl PipeServer {
         unsafe { ConnectNamedPipe(self.handle, None).is_ok() || last_err() == 535 }
     }
 
-    /// 读一条消息（同步，允许阻塞）。
+    /// 读一条消息（同步阻塞在 ReadFile 上，空闲时线程睡着、零定时唤醒）。
     pub fn read(&self, buf_size: usize) -> Vec<u8> {
         let mut buf = vec![0u8; buf_size.max(1)];
         let mut n = 0u32;
@@ -138,7 +131,24 @@ impl PipeServer {
         if ok.is_err() {
             return Vec::new();
         }
+        let cap = buf.len();
         buf.truncate(n as usize);
+        // 一次读满缓冲说明消息更长，继续读到读不满为止（与客户端 read 同口径）。
+        // 注意：比较的是原始缓冲容量 cap，不是 truncate 之后的 buf.len()。
+        if (n as usize) >= cap {
+            loop {
+                let mut more = vec![0u8; buf_size.max(1)];
+                let mut n2 = 0u32;
+                let r = unsafe { ReadFile(self.handle, Some(&mut more), Some(&mut n2), None) };
+                if r.is_err() || n2 == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&more[..n2 as usize]);
+                if (n2 as usize) < more.len() {
+                    break;
+                }
+            }
+        }
         buf
     }
 

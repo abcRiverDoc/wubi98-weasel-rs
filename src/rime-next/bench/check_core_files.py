@@ -35,14 +35,14 @@ CORE_FILES = {
     # 两者的源码与编译宏完全相同（只差 bld 目录与输出名），但旧链从 11-26 22:01
     # 之后就不再重编，于是门禁一直在拿一个退役产物卡在役产物 —— 实机与 packaging
     # 都是主链，却被判「drift」。这里对齐现实，别再让门禁盯退役文件。
+    # 2026-12-28 fix77（用户定案「直接全部切换为 Rust，不再保留 C 兜底」）：
+    # 退役 C++ 前端 weaselx64.dll / weasel.dll 从 CORE_FILES 与 BUILD_CHAINS 整体移除，
+    # 它们不再随包安装、不再参与 TSF 注册、不再被 Rust 前端转发调用。
     "WeaselServer.exe": os.path.join("src", "weasel", "output", "WeaselServer.exe"),
-    "weaselx64.dll":    os.path.join("src", "weasel", "output", "weaselx64.dll"),
     # 2026-11-27：**主力前端补进门禁**。此前它不在这份清单里，装了旧 DLL 也查不出来 ——
     # 今天一整天的「改了没反应 / 上屏还是 C」有一半是这个漏洞造成的。
-    # 它和 C++ 前端一样必须与编译产物同批。
     "weaselx64_rs.dll": os.path.join("src", "weasel-rs", "tsf", "target", "release",
                                      "weasel_tsf_rs.dll"),
-    "weasel.dll":       os.path.join("src", "weasel", "output", "weasel.dll"),
     "rime.dll":         os.path.join("src", "rime-next", "target", "release", "librime_next.dll"),
     "weasel_core.dll":  os.path.join("src", "weasel-rs", "weasel_core", "target",
                                      "x86_64-pc-windows-msvc", "release",
@@ -97,22 +97,8 @@ SERVER_ONLY_HEADERS = (
 
 BUILD_CHAINS = [
     # (产物相对路径, [参与编译的源码目录], [需要排除的头文件名])
-    # 2026-11-27：x64 侧改盯主链 `bld/x64/lib`（build_ws.sh 产出，与在役 exe 同批）；
-    # `bld/x64-qingjian/lib` 是退役旧链，不再作为门禁对象（留着只会持续误报）。
-    ("src/weasel/bld/x64/lib/WeaselUI.lib",
-     ["src/weasel/WeaselUI", "src/weasel/include"], SERVER_ONLY_HEADERS),
-    ("src/weasel/bld/x64/lib/WeaselIPC.lib",
-     ["src/weasel/WeaselIPC", "src/weasel/include"], SERVER_ONLY_HEADERS),
-    ("src/weasel/bld/x86-qingjian/lib/WeaselUI.lib",
-     ["src/weasel/WeaselUI", "src/weasel/include"], SERVER_ONLY_HEADERS),
-    ("src/weasel/bld/x86-qingjian/lib/WeaselIPC.lib",
-     ["src/weasel/WeaselIPC", "src/weasel/include"], SERVER_ONLY_HEADERS),
-    ("src/weasel/output/weaselx64.dll",
-     ["src/weasel/WeaselTSF", "src/weasel/WeaselUI",
-      "src/weasel/WeaselIPC", "src/weasel/include"], SERVER_ONLY_HEADERS),
-    ("src/weasel/output/weasel.dll",
-     ["src/weasel/WeaselTSF", "src/weasel/WeaselUI",
-      "src/weasel/WeaselIPC", "src/weasel/include"], SERVER_ONLY_HEADERS),
+    # 2026-12-28 fix77：退役 C++ 前端的 WeaselUI.lib / WeaselIPC.lib /
+    # weaselx64.dll / weasel.dll 时间链一并移除（不再编译、不再随包、不再兜底）。
     # Rust 主力前端：`.rs` 改了但没重编时，宿主仍然跑旧 DLL，症状就是
     # 「改了没反应」。和 C++ 产物一样卡时间链。
     ("src/weasel-rs/tsf/target/release/weasel_tsf_rs.dll",

@@ -244,6 +244,41 @@ pub fn dedup_against_history(text: &str, history: &str) -> Option<String> {
     Some(tc.iter().collect())
 }
 
+/// fix75：把「当前即将上屏的首选候选」并入续写上文。
+///
+/// 用户报障：候选与补全适配度不高；个别时候首个候选与补全内容本是连续的，
+/// 但首选上屏后补全行又消失。根因是 prompt 把 `top[0]` 与其余候选并列，
+/// 模型不知道「首选就是用户下一步要上屏的字」，且本地联想只按 history 触发。
+/// 组字态下把 `history + top[0]` 作为有效上文、其余候选作为参考，生成与联想
+/// 都明确紧接首选续写；签名仍用原始字段，不改变去重/节拍语义。
+pub fn effective_context(history: &str, top: &[String], composing: bool) -> (String, Vec<String>) {
+    if composing {
+        if let Some(first) = top.first().filter(|s| !s.is_empty()) {
+            let base = history.trim_end();
+            let mut h = base.to_string();
+            if !base.ends_with(first.as_str()) {
+                h.push_str(first);
+            }
+            return (h, top.iter().skip(1).cloned().collect());
+        }
+    }
+    (history.to_string(), top.to_vec())
+}
+
+/// fix75：首选候选上屏后，把仍贴合新前文的补全行结转为「上屏后语句提示」。
+/// 裁掉可能复述的新前文，过滤碎片，保持原有顺序。
+pub fn carry_over_texts(prev: &[String], new_history: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in prev {
+        if let Some(s) = dedup_against_history(t, new_history).filter(|s| s.chars().count() >= 2) {
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
 /// 签名必须纳入前文，否则同一编码在不同上下文里会复用上一轮的旧补全。
 pub fn build_signature(history: &str, preedit: &str, top: &[String]) -> String {
     format!("{}|{}|{}", history, preedit, top.join("/"))
@@ -302,6 +337,15 @@ fn scrub_completion(c: &mut AiCompletion, blocked: &[(u32, String, String)]) {
 pub(crate) const AI_STABLE_MIN_MS: u128 = 900;
 pub(crate) const AI_STABLE_CAP_MS: u128 = 1500;
 
+/// fix82（用户 2026-12-28：「ai 候选变化太快，还没选中就变化走了」）：
+/// 用户交互保护窗口 —— 自最后一次真实按键起这么多毫秒内，**禁止整体替换**
+/// 已经显示出来的 AI 行（防止「刚看清/正要按数字键，结果被新一批顶掉」）。
+///
+/// 为什么旧 fix63 挡不住：稳定期是从「上次显示时刻」起算的 900ms，而模型结果
+/// 本身要 1~2 秒才到，到的时候稳定期早过了 → 直接换批 → 用户按不下手。
+/// 现在加一层「以用户最后按键为基准」的窗口：人还在看/还在选，就不换。
+pub(crate) const AI_USER_HOLD_MS: u128 = 3000;
+
 /// fix63：显示稳定器（每个会话各自一份，只影响「显示」不影响缓存/上屏）。
 /// 判定：给定旧文本集合与候选新文本集合，在「最近一次定稿」之后的时间窗内，
 /// 若新集合不是旧集合的超集（即会让已显示的行变掉/消失），就**暂缓**显示新集合。
@@ -312,6 +356,21 @@ pub(crate) fn ai_display_allowed(
     last_change_ms: u128,
     count_changed_ms: u128,
 ) -> bool {
+    ai_display_allowed_with_user(prev, next, last_change_ms, count_changed_ms, u128::MAX)
+}
+
+/// fix82：带「用户最后输入时刻」的稳定器（`user_input_ms` = 距最后一次用户按键的毫秒）。
+///
+/// 在 fix63 的基础上多一条**交互保护**：用户刚按过键（还在看候选/准备选）时，
+/// 不允许把已显示的 AI 行整体换掉 —— 否则就会出现「还没选中就变化走了」。
+///  `user_input_ms = u128::MAX` 表示没按过键（沿用旧语义，便于旧单测与首显场景）。
+pub(crate) fn ai_display_allowed_with_user(
+    prev: &[String],
+    next: &[String],
+    last_change_ms: u128,
+    count_changed_ms: u128,
+    user_input_ms: u128,
+) -> bool {
     if next == prev {
         return true;
     }
@@ -319,12 +378,21 @@ pub(crate) fn ai_display_allowed(
     if prev.is_empty() {
         return true;
     }
+    // 交互保护：用户最近按过键 → 不换（只允许同批只增，且到 CAP 放行）。
+    let user_holding = user_input_ms < AI_USER_HOLD_MS;
     // 同批文本的「只增不换」：新集合是旧集合的超集（只多出不改掉的）。
     let superset = prev.iter().all(|x| next.iter().any(|y| y == x));
     if superset {
+        if user_holding {
+            return count_changed_ms >= AI_STABLE_CAP_MS;
+        }
         return count_changed_ms >= AI_STABLE_CAP_MS;
     }
-    // 会让已显示的行变掉/消失：必须过了最短稳定期。
+    // 会让已显示的行变掉/消失：用户还在交互窗口内就不许换。
+    if user_holding {
+        return false;
+    }
+    // 否则走旧口径：必须过了最短稳定期。
     last_change_ms >= AI_STABLE_MIN_MS
 }
 
@@ -1509,17 +1577,11 @@ fn ai_phase_summary(
     )
 }
 
-/// 公共日志写入：追加到 `%TEMP%/<name>`（fix32 从各模块重复实现中抽出）。
+/// 公共日志写入：追加到 `%TEMP%/<name>`（fix32 从各模块重复实现中抽出；
+/// fix79 进一步统一到 `weasel_core::util::write_temp_log`，一处实现全仓复用）。
 /// 出错静默忽略（日志失败绝不影响输入法主流程）。
 pub(crate) fn write_temp_log(name: &str, msg: &str) {
-    let path = std::env::temp_dir().join(name);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = writeln!(f, "{}", msg);
-    }
+    weasel_core::util::write_temp_log(name, msg);
 }
 
 fn now_str() -> String {
@@ -1628,6 +1690,29 @@ mod tests {
         let sig = build_signature("昨天我去了公园", "tq", &top);
         assert!(sig.contains("昨天我去了公园"));
         assert_ne!(sig, build_signature("换个话题", "tq", &top));
+    }
+
+    /// fix75：首选候选并入续写上文，模型/联想明确接着「即将上屏」内容写。
+    #[test]
+    fn fix75_effective_context_merges_first_candidate() {
+        let top = vec!["天气".into(), "天气不错".into()];
+        let (h, rest) = effective_context("今天", &top, true);
+        assert_eq!(h, "今天天气");
+        assert_eq!(rest, vec!["天气不错"]);
+        // 上屏后（非组字）不重复拼候选。
+        let (h2, rest2) = effective_context("今天天气", &top, false);
+        assert_eq!(h2, "今天天气");
+        assert_eq!(rest2, top);
+        // history 尾部已含首选时不重复拼接。
+        let (h3, _) = effective_context("今天天气", &top, true);
+        assert_eq!(h3, "今天天气");
+    }
+
+    /// fix75：首选上屏后结转贴合的续写，裁掉复述前缀与碎片。
+    #[test]
+    fn fix75_carry_over_keeps_continuation_and_drops_repetition() {
+        let prev = vec!["真不错".into(), "今天天气真不错".into(), "啊".into()];
+        assert_eq!(carry_over_texts(&prev, "今天天气"), vec!["真不错"]);
     }
 
     #[test]

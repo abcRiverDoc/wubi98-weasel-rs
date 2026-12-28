@@ -306,7 +306,7 @@ impl KeyBinder {
 impl Processor for KeyBinder {
     fn process_key_event(&mut self, engine: &mut Engine, key: &KeyEvent) -> ProcessResult {
         // `replaying_synthetic`：C++ 在同步递归转发时 `redirecting_` 全程为 true，
-        // 排队重放实现必须靠 Engine 上的这个阶段标志补上，否则标准98方案里的
+        // 排队重放实现必须靠 Engine 上的这个阶段标志补上，否则标准98五笔方案里的
         // `{send: space, accept: space, when: has_menu}` 会把空格无限转发下去
         // （2026-11-06 实测 100% CPU + 全局锁不释放 → 候选上不了屏、输入法卡死）。
         if self.redirecting || engine.replaying_synthetic || self.bindings.is_empty() {

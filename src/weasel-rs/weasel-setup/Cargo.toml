@@ -9,6 +9,7 @@ name = "WeaselSetup"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
+weasel_core = { path = "../weasel_core" }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Security",

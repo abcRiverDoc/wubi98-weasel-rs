@@ -12,6 +12,10 @@ path = "src/main.rs"
 name = "dict_tool"
 path = "src/bin/dict_tool.rs"
 
+[[bin]]
+name = "weasel_deploy"
+path = "src/bin/weasel_deploy.rs"
+
 [[example]]
 name = "verify_cand_parity"
 path = "examples/verify_cand_parity.rs"

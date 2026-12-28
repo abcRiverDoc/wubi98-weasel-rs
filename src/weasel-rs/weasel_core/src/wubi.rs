@@ -81,7 +81,7 @@ fn parse_table(bytes: &[u8]) -> HashMap<char, String> {
         // 那条简码，取码结果完全跑偏：
         //     「五」   gghg → gg
         //     「中国」  khlg → 空串（「中」只剩 1 码，凑不出前两码）
-        //     「标准98」  d+qt → ddqt
+        //     「标准98五笔」  d+qt → ddqt
         if !map.contains_key(&ch) {
             map.insert(ch, code.to_string());
         }

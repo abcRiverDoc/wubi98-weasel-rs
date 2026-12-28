@@ -84,6 +84,10 @@ pub struct CandSM {
     pub hud: [u16; 128],
     pub face: [u16; 64],
     pub balls: [BallSM; MAX_BALLS],
+    /// fix69：会话归属（前端 host pid；通道名 v3 已按 pid 隔离，这里显式带在帧上）。
+    pub session_id: u32,
+    /// fix69：隐藏/显示代际；隐藏时在同一写锁内递增，渲染端拒绝过期回调帧。
+    pub generation: u32,
 }
 
 #[link(name = "kernel32")]
@@ -103,11 +107,8 @@ extern "system" {
     fn GetCurrentProcessId() -> u32;
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    let mut v: Vec<u16> = s.encode_utf16().collect();
-    v.push(0);
-    v
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 fn copy_wide(dst: &mut [u16], src: &str) {
     dst.fill(0);
@@ -172,6 +173,23 @@ static ACK_FAILS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 
 /// 已经拉起过渲染进程（每进程只拉一次）。
 static SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// fix69：会话归属与代际校验（与候选发布/隐藏共用同一 `HOST` 写锁）。
+thread_local! {
+    static SESSION_GUARD: std::cell::RefCell<crate::frame_policy::SessionGuard> =
+        const { std::cell::RefCell::new(crate::frame_policy::SessionGuard::new(0)) };
+}
+
+fn current_session() -> u32 {
+    SESSION_GUARD.with(|g| {
+        let mut g = g.borrow_mut();
+        let pid = unsafe { GetCurrentProcessId() };
+        if g.session() != pid {
+            g.set_session(pid);
+        }
+        g.session()
+    })
+}
 
 /// 首次显示时拉起渲染进程（已在跑则忽略）。渲染进程崩溃退出后，
 /// `send_show` 会把 `SPAWNED` 复位，下次显示重新拉起。
@@ -298,6 +316,10 @@ fn send_show_inner(
             let sm = &mut *h.sm;
             let my_seq = sm.seq.wrapping_add(1);
             sm.seq = my_seq;
+            // fix69：在同一写锁内带会话归属 + 当前代际发布候选帧。
+            let session = current_session();
+            sm.session_id = session;
+            sm.generation = SESSION_GUARD.with(|g| g.borrow().generation());
             sm.cmd = CMD_SHOW;
             sm.x = x;
             sm.y = y;
@@ -396,6 +418,12 @@ pub fn send_hide() {
         let mut guard = hcell.borrow_mut();
         if let Some(h) = guard.as_mut() {
             unsafe {
+                // fix69：隐藏与候选发布共用同一写锁；核对 session 后递增 generation，
+                // 使隐藏前发出的异步回调帧在渲染端被判定为过期而丢弃。
+                let session = current_session();
+                let gen = SESSION_GUARD.with(|g| g.borrow_mut().hide_in_lock(session));
+                (*h.sm).session_id = session;
+                (*h.sm).generation = gen;
                 (*h.sm).cmd = CMD_HIDE;
                 SetEvent(h.ev);
             }

@@ -240,9 +240,8 @@ fn expand_env(s: &str) -> String {
 }
 
 #[cfg(windows)]
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 fn dict_path_file() -> PathBuf {
     user_dir().join("dcge_dict_path.txt")

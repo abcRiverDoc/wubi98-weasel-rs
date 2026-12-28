@@ -99,6 +99,7 @@ pub mod keysym;
 #[cfg(windows)]
 pub mod candidate_window;
 pub mod client;
+pub mod frame_policy;
 #[cfg(windows)]
 mod com;
 

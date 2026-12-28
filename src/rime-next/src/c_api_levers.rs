@@ -18,12 +18,17 @@ use std::path::{Path, PathBuf};
 
 const SLOT_COUNT: usize = 32;
 
+/// fix86：公开给 Rust 版 weasel_deploy（设置对话框共用同一张表）。
+/// 字段顺序与 `rime_levers_api.h` 一致：data_size + 4 字节对齐 + 32 个函数指针。
 #[repr(C)]
-struct LeversApi {
-    data_size: c_int,
-    _pad: c_int, // explicit padding: C side has 4 bytes of alignment before fn ptrs
-    slots: [*const c_void; SLOT_COUNT],
+pub struct LeversApi {
+    pub data_size: c_int,
+    pub _pad: c_int,
+    pub slots: [*const c_void; SLOT_COUNT],
 }
+
+/// 句柄类型别名（与 C 侧 `RimeCustomSettings*` / `RimeSwitcherSettings*` 等价）。
+pub type LeversSettingsHandle = *mut c_void;
 
 /// Build the table in the exact field order of `rime_levers_api.h`.
 fn build_levers_api() -> LeversApi {

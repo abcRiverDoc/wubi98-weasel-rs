@@ -74,9 +74,8 @@ extern "system" {
     fn ReleaseMutex(h: isize) -> i32;
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 /// 是否启用 msaa 取点通道。
 ///

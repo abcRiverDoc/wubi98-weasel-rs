@@ -301,21 +301,9 @@ fn md5_hex(data: &[u8]) -> String {
     out.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 定位安装目录：TSF DLL 所在目录（exe 与 DLL 同装在安装根）。
+/// 定位安装目录（fix79：统一委托 `weasel_core::util::install_dir`）。
 fn install_dir() -> Option<std::path::PathBuf> {
-    let mut buf = vec![0u16; 4096];
-    unsafe {
-        extern "system" {
-            fn GetModuleHandleW(lp: *const u16) -> *mut std::ffi::c_void;
-            fn GetModuleFileNameW(h: *mut std::ffi::c_void, out: *mut u16, n: u32) -> u32;
-        }
-        let h = GetModuleHandleW(std::ptr::null());
-        let n = GetModuleFileNameW(h, buf.as_mut_ptr(), buf.len() as u32) as usize;
-        if n == 0 { return None; }
-        use std::os::windows::ffi::OsStringExt;
-    let p = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
-        p.parent().map(|x| x.to_path_buf())
-    }
+    weasel_core::util::install_dir()
 }
 
 /// 校验服务端是否为新件。返回 Some(告警文本) 表示疑似旧件；None 表示一致或无法判定。

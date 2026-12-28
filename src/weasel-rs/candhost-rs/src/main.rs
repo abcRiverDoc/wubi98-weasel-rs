@@ -85,6 +85,9 @@ struct CandSM {
     hud: [u16; 128],
     face: [u16; 64],
     balls: [BallSM; MAX_BALLS],
+    /// fix69：会话归属与代际（追加在尾部，保持既有字段偏移不变）。
+    session_id: u32,
+    generation: u32,
 }
 
 /// C++ `struct GpuBall` 逐字段对齐（candhost_main.cpp 顶部定义）。
@@ -189,9 +192,8 @@ impl Gpu {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 fn log(msg: &str) {
     // fix32：统一走 `%TEMP%` 追加；日志失败静默忽略。
@@ -374,6 +376,9 @@ fn main() {
         log("就绪，等待事件");
 
         let mut last_seq = 0u32;
+        // fix69：会话归属与隐藏代际；拒绝隐藏前发出的过期异步回调帧。
+        let mut active_session = sm.session_id;
+        let mut last_generation = sm.generation;
         // 888 动画：记住上一帧高亮球心；选球变化才播放移动动画。
         let mut last_sel_cx: Option<f32> = None;
         let anim_enabled = gpu.dog_anim.is_some() && dog_anim_on();
@@ -455,10 +460,14 @@ fn main() {
             if sm.cmd == CMD_HIDE {
                 (gpu.hide)();
                 visible = false;
+                // fix69：隐藏时记录 session/generation/seq，之后同会话的新帧才准显示。
+                active_session = sm.session_id;
+                last_generation = sm.generation;
+                last_seq = sm.seq;
                 last_active = GetTickCount64();
                 sm.cmd = CMD_NONE;
                 sm.ack_seq = sm.seq;
-                log(&format!("HIDE ack seq={}", sm.seq));
+                log(&format!("HIDE ack seq={} gen={}", sm.seq, sm.generation));
                 continue;
             }
             if sm.cmd != CMD_SHOW || sm.seq == last_seq {
@@ -507,6 +516,24 @@ fn main() {
                 continue;
             }
             let my_seq = sm.seq;
+            // fix69：会话归属 + generation 校验；过期异步回调帧不得覆盖新隐藏后的画面。
+            // 首次握手（active_session==0）直接接纳并锁定会话。
+            let stale = active_session != 0
+                && (sm.session_id != active_session
+                    || sm.generation.wrapping_sub(last_generation) >= 0x8000_0000);
+            if stale {
+                log(&format!(
+                    "STALE 丢弃 session={} gen={}（active={} gen={} seq={}）",
+                    sm.session_id, sm.generation, active_session, last_generation, my_seq
+                ));
+                sm.ack_seq = my_seq;
+                sm.cmd = CMD_NONE;
+                continue;
+            }
+            if active_session == 0 {
+                active_session = sm.session_id;
+            }
+            last_generation = sm.generation;
             last_seq = my_seq;
             visible = true;
             last_active = GetTickCount64();
@@ -659,10 +686,11 @@ mod layout_tests {
         assert_eq!(size_of::<BallSM>(), 1200);
         assert_eq!((offset_of!(BallSM, x0), offset_of!(BallSM, r), offset_of!(BallSM, selected)), (0, 16, 28));
         assert_eq!((offset_of!(BallSM, text), offset_of!(BallSM, seq), offset_of!(BallSM, comment)), (32, 160, 176));
-        assert_eq!(size_of::<CandSM>(), 19628);
+        assert_eq!(size_of::<CandSM>(), 19636);
         assert_eq!(offset_of!(CandSM, magic), 0);
         assert_eq!(offset_of!(CandSM, ack_seq), 12);
         assert_eq!((offset_of!(CandSM, hud), offset_of!(CandSM, face), offset_of!(CandSM, balls)), (44, 300, 428));
+        assert_eq!((offset_of!(CandSM, session_id), offset_of!(CandSM, generation)), (19628, 19632));
         assert_eq!(size_of::<GpuBall>(), 56);
         assert_eq!((offset_of!(GpuBall, text), offset_of!(GpuBall, seq)), (16, 24));
         assert_eq!((offset_of!(GpuBall, selected), offset_of!(GpuBall, comment)), (44, 48));

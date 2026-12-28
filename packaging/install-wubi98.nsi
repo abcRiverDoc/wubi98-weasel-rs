@@ -1,4 +1,4 @@
-﻿; weasel installation script
+; weasel installation script
 !include FileFunc.nsh
 !include LogicLib.nsh
 !include MUI2.nsh
@@ -35,11 +35,11 @@ Name "五笔98 · 安装/更新 ${WEASEL_VERSION}.${WEASEL_BUILD}"
 ; 2026-11-16：输出改到工程根的 out\，stage\ 里保持"只有待打包素材"。
 ; 原先 OutFile 就在 stage\ 内，上一版 58MB 的成品混在素材里，
 ; 既容易看错版本，也让 makensis 的工作目录显得脏。
-; 同步生成两个安装包 —— 含 AI 版（默认）与不含 AI 版。
+; 2026-12-19 用户定案：同步生成两个安装包 —— 含 AI 版（默认）与不含 AI 版。
 ; 含 AI 版带 5.7GB 模型，超过 Windows exe 4GiB 硬上限，走 NSISBI stub（exe + setup1.bin）；
 ; 不含 AI 版（/DNO_AI）约 70MB，单 exe 即可（aio 默认）。
 ; 模型未更新（默认）：AI 版只含运行时不含 GGUF，沿用已安装模型；模型更新用 /DBUNDLE_MODEL。
-; 模型没更新时安装包不再包含 GGUF 模型（沿用已安装模型），
+; 2026-12-20 用户定案：模型没更新时安装包不再包含 GGUF 模型（沿用已安装模型），
 ; 只有模型更新时才用 makensis /DBUNDLE_MODEL 把新模型打进包（stub 双文件）。
 !ifdef NO_AI
 OutFile "..\out\wubi98-weasel-noai.exe"
@@ -417,6 +417,16 @@ Section "Weasel"
   Delete "$INSTDIR\WeaselUpdate-Rust.exe"
   Delete "$INSTDIR\WeaselSourceUpdate.ps1"
   DeleteRegValue HKCU "Software\Rime\Weasel\Updates" "CheckForUpdates"
+  ; fix89（2026-12-28）：旧 C++ 词库/部署程序已全部由 Rust 版替代，但旧安装会残留它们
+  ; （用户「程序文件夹里好几个原来的程序无法运行」即这些旧 exe + 指向它们的旧快捷方式）。
+  ; 一并删掉，避免安装后仍留着旧 C++ 二进制。
+  Delete "$INSTDIR\WeaselDeployer.exe"
+  Delete "$INSTDIR\WeaselDictQuery.exe"
+  Delete "$INSTDIR\WeaselDictManager.exe"
+  Delete "$INSTDIR\WeaselMakeDict.exe"
+  Delete "$INSTDIR\WeaselDictExport.exe"
+  Delete "$INSTDIR\WeaselDictCli.exe"
+  Delete "$INSTDIR\WeaselSetup.exe"
 
   ; (2) 旧编译缓存：build/ 根目录的**扁平** .schema.yaml 会被当成方案源/陈旧产物，
   ;     新旧引擎对不上时首会话装配失败（表现为会话一直 deferred、server 内存起不来）。
@@ -464,8 +474,9 @@ program_files:
   File "rime-install-config.bat"
   File "start_service.bat"
   File "stop_service.bat"
-  ; 2026-11-24：Rust TSF 接管后的**一键回退脚本**。
-  ; 万一 Rust 版加载失败导致打不出中文，右键以管理员运行它即可改回 C++ 版。
+  ; 2026-12-28 fix77：C++ 回退脚本已删除（用户定案「直接全部切换为 Rust，不再保留 C 兜底」）。
+  ; 纯 Rust TSF 注册器替代 WeaselSetup.exe，不再需要任何 C++ 注册载体。
+  !insertmacro HardReplace "register_rust_tsf.exe"
   ; 2026-11-24：Rust 版 TSF（阶段 A：注册 + 激活 + 按键转发 + 上屏）。
   ; **独立文件名，不替换现有 weaselx64.dll** —— 靠注册表 InprocServer32 指向切换。
   ;
@@ -493,12 +504,9 @@ program_files:
     ; 原因：注册表在安装器里有多处写入点，改成带标记的名字后有一处漏改，
     ; 导致注册表指向不存在的文件，输入法整体失效。稳定优先，回到固定文件名。
     ; 升级仍需重启宿主进程（HardReplace 在占用时登记重启替换）。
-    ; **C++ 前端必须随包安装**（2026-11-27 18:55 血泪）：
-    ; `WeaselSetup.exe` 注册 TSF 时要找到 `weaselx64.dll` / `weasel.dll`，
-    ; 14:20 把它们从包里删掉后，WeaselSetup 直接失败，输入法从语言列表消失。
-    ; 它们不再作为前端使用（CLSID 指向 Rust），只是注册载体。
-    File "weaselx64.dll"
-    File "weasel.dll"
+    ; **2026-12-28 fix77：C++ 注册载体一并移除**（用户定案「直接全部切换为 Rust，
+    ; 不再保留 C 兜底」）。注册改由纯 Rust `register_rust_tsf.exe` 完成，
+    ; 不再向 System32 复制 C++ DLL，也不再调用 regsvr32 注册 C++ 前端。
     !insertmacro HardReplace "weaselx64_rs.dll"
     ; GPU 渲染器仍走 HardReplace：它由前端在运行时按固定名加载，
     ; 版本化没有意义（后端换名字反而要改代码）。被占用时登记重启替换即可。
@@ -506,18 +514,24 @@ program_files:
     ; 64 位宿主需要 64 位渲染器（32 位加载会 0x800700C1）
     !insertmacro HardReplace "weasel_gpu64.dll"
   ${EndIf}
-  ${If} ${IsNativeARM64}
-    File /nonfatal "weaselARM.dll"
-    File /nonfatal "weaselARM64.dll"
-    File /nonfatal "weaselARM64X.dll"
-  ${EndIf}
+  ; fix77：ARM 系 C++ 转发 DLL 也不再随包（纯 Rust 前端）。
+  ; 主动清理历史残留的 C++ 前端件（安装目录 + System32）。
+  Delete "$INSTDIR\weaselx64.dll"
+  Delete "$INSTDIR\weasel.dll"
+  Delete "$INSTDIR\weaselx64.dll.new"
+  Delete "$INSTDIR\weasel.dll.new"
+  Delete "$INSTDIR\revert_to_cpp.bat"
+  Delete "$SYSDIR\weaselx64.dll"
+  Delete "$SYSDIR\weasel.dll"
+  Delete "$SYSDIR\weasel.ime"
   ; 64-bit binaries only (this build ships x64; target is Windows 8.1+ x64)
   ; 2026-11-26：独立加词器（A 方案）—— 自带解码、摘除系统输入法，
   ; 解决"加词窗打不出中文"（本机只有一个输入法，让位后没人接手）。
   File "addword_gui.exe"
   ; 2026-12-24 fix33: MSAA caret helper (on-demand, exits when idle).
   !insertmacro HardReplace "weasel-carethelp.exe"
-  File "WeaselDeployer.exe"
+  ; 2026-12-28 fix86：纯 Rust 部署器（/install /deploy /sync + 设置/词典管理 GUI，全面替代 C++ WeaselDeployer.exe）。
+  File "weasel_deploy.exe"
   ; 2026-11-12: 青简渲染已编进主工程（WEASEL_BITMAP_BACKEND + WeaselPanelQingjian），
   ; 不再用旧的 WeaselServer-Qingjian.exe 中间件（它是 11-11 的手工件，会造成五件套混批）。
   !insertmacro HardReplace "WeaselServer.exe"
@@ -535,17 +549,20 @@ program_files:
   SetOutPath $INSTDIR
   ; 2026-11-16（回退）：恢复四个独立 GUI 程序。
   ; 四合一 CLI 版功能覆盖不足，且右键菜单全部指向同一个 exe，用户明确要求还原。
-  File "orig\WeaselDictManager.exe"
-  File "orig\WeaselDictQuery.exe"
+  ; fix81：Rust 版词库管理（替代 orig\WeaselDictManager.exe）
+  File "dict_manager.exe"
+  ; fix85：Rust 版词典反查（替代 orig\WeaselDictQuery.exe）
+  File "dict_query.exe"
   ; 2026-12-06：词典导入/转化工具，由反查对话框「导入词典」按钮拉起。
   ; 必须和 WeaselDictQuery.exe 同目录（ImportDictionary 先按 exe 同目录找）。
   File "dict_tool.exe"
-  File "orig\WeaselMakeDict.exe"
-  File "orig\WeaselDictExport.exe"
+  ; fix83：Rust 版码表处理 + 合并导出（替代 orig\WeaselMakeDict.exe / orig\WeaselDictExport.exe）
+  File "make_dict.exe"
   ; 2026-11-24：覆盖库命令行工具（list / backup / restore / export / import）。
   ; 用 Rust 重写，对应上游 weasel PR #1955 的 /dict 子命令；
   ; 但操作对象是本项目的 candidate_overrides.db，不是 Rime 的 userdb。
-  File "orig\WeaselDictCli.exe"
+  ; 2026-12-28 fix80：统一改名为 dict_cli.exe（weasel_core 产物），不再用 orig 目录副本。
+  File "dict_cli.exe"
   ; 旧版四合一残留删掉，避免菜单/快捷方式指向不存在的 damao.exe。
   Delete "$INSTDIR\damao.exe"
   ; 2026-11-12：**不再随包携带自动更新器**。WeaselUpdate/WinSparkle 会去远端
@@ -559,12 +576,13 @@ program_files:
   !insertmacro HardReplace "weasel_core.dll"
   ; 上一版把它当"更新器"整个删掉，结果服务端直接起不来
 
-  File "WeaselSetup.exe"
+  ; fix77：C++ WeaselSetup.exe 不再随包分发，注册由 register_rust_tsf.exe 完成。
   ; 2026-11-17：四文件哈希快照 + 安装后校验脚本（双击 check_install.bat
   ; 用 certutil 对比，四文件任何一个与快照不一致立刻标红）。
   File "CORE_FILES.md5"
   File "check_install.bat"
   ; 2026-11-17：重启后补完四文件替换（仅当安装时登记失败才会被 RunOnce 调用）。
+  File "replace_core.bat"
   ; 运行时预设（default / weasel / key_bindings / symbols / essay.txt /
   ; opencc / lua / fonts / icons / bin …）。
   SetOutPath $INSTDIR\data
@@ -590,6 +608,9 @@ program_files:
   ; 2026-11-16：反查库同时放一份到程序目录。
   ; `dict_query.json` 里写的是相对路径 `dicts/...`；WeaselDictQuery 与
   ; WeaselServer 的工作目录都在程序目录，相对路径据此解析。
+  ; 2026-12-28 fix91（用户定案）：词典只进安装包这一次，以后覆盖安装不重复带 ——
+  ; 用 SetOverwrite off，用户目录已有词典（%APPDATA%\Rime\dicts）就跳过，
+  ; 新机才落盘。避免每次升级重写 375MB。
   SetOutPath $INSTDIR\dicts
   SetOutPath $INSTDIR
 
@@ -752,7 +773,8 @@ program_files:
   IfErrors +2 0
   StrCpy $R2 "/t"
 
-  nsExec::ExecToLog '"$INSTDIR\WeaselSetup.exe" $R2'
+  ; fix77：纯 Rust TSF 注册（替代 WeaselSetup.exe / regsvr32 C++ 前端）。
+  nsExec::ExecToLog '"$INSTDIR\register_rust_tsf.exe" /s'
   Pop $0
 
   ; 2026-11-16（用户定案）：64 位系统默认走 64 位 TSF。
@@ -962,15 +984,15 @@ program_files:
   ; 先清掉旧版本（四合一 damao 或更早的错误链接）再重建，避免菜单里出现死项。
   DeleteRegKey HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict"
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict" "MUIVerb" "五笔98"
-  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict" "Icon" "$INSTDIR\WeaselDictManager.exe"
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict" "Icon" "$INSTDIR\dict_manager.exe"
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\manager" "MUIVerb" "词库管理"
-  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\manager\command" "" '"$INSTDIR\WeaselDictManager.exe"'
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\manager\command" "" '"$INSTDIR\dict_manager.exe"'
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\query" "MUIVerb" "词典反查"
-  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\query\command" "" '"$INSTDIR\WeaselDictQuery.exe"'
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\query\command" "" '"$INSTDIR\dict_query.exe"'
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\make" "MUIVerb" "码表处理"
-  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\make\command" "" '"$INSTDIR\WeaselMakeDict.exe"'
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\make\command" "" '"$INSTDIR\make_dict.exe"'
   WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\export" "MUIVerb" "词典导出"
-  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\export\command" "" '"$INSTDIR\WeaselDictExport.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\SystemFileAssociations\.yaml\shell\DamaoDict\ExtendedSubCommandsKey\shell\export\command" "" '"$INSTDIR\make_dict.exe" "%1"'
 
   ; run as user...
   ; 2026-11-12：首次部署要编译四套五笔词库，可能 1-3 分钟。
@@ -981,18 +1003,21 @@ program_files:
   ; 2026-11-12：部署失败必须可见。旧脚本不看返回码，部署崩了照样"安装成功"，
   ; 用户第一次打字时才暴露（会话 deferred、词库没加载）。
   IfSilent deploy_silently
-  nsExec::ExecToLog '"$INSTDIR\WeaselDeployer.exe" /install'
+  ; fix86：纯 Rust weasel_deploy.exe /install（C++ WeaselDeployer 已彻底移除）。
+  nsExec::ExecToLog '"$INSTDIR\weasel_deploy.exe" /install'
   Pop $R3
   GoTo deploy_check
 
   deploy_silently:
-  nsExec::ExecToLog '"$INSTDIR\WeaselDeployer.exe" /deploy'
+  ; fix86：纯 Rust weasel_deploy.exe /deploy（C++ WeaselDeployer 已彻底移除）。
+  nsExec::ExecToLog '"$INSTDIR\weasel_deploy.exe" /deploy'
   Pop $R3
+  GoTo deploy_check
   deploy_check:
   ${If} $R3 != 0
     ; 重试一次：首次部署可能因旧进程未完全退出而抢锁失败
     Sleep 1500
-    nsExec::ExecToLog '"$INSTDIR\WeaselDeployer.exe" /deploy'
+    nsExec::ExecToLog '"$INSTDIR\weasel_deploy.exe" /deploy'
     Pop $R3
   ${EndIf}
   ; 2026-11-12：判定改成"看产物、不看返回码"。
@@ -1004,7 +1029,7 @@ program_files:
     ${IfNot} ${FileExists} "$R6"
       FileOpen $R4 "$INSTDIR\deploy_failed.log" w
       FileWrite $R4 "WeaselDeployer 返回 $R3，且未生成编译产物：$R6$\r$\n"
-      FileWrite $R4 "请运行「小狼毫」菜单里的『重新部署』，或手动执行 WeaselDeployer.exe /deploy。$\r$\n"
+      FileWrite $R4 "请运行「小狼毫」菜单里的『重新部署』，或手动执行 weasel_deploy.exe /deploy。$\r$\n"
       FileClose $R4
       IfSilent +2 0
       MessageBox MB_ICONEXCLAMATION|MB_OK "初次部署未完成（返回码 $R3，且没有编译产物）。$\r$\n请运行「重新部署」后再试。"
@@ -1206,26 +1231,39 @@ SectionEnd
 
 ; Optional section (can be disabled by the user)
 Section "Start Menu Shortcuts"
+  ; fix90（2026-12-28）：设为必装段（RO）。旧版是可选项，用户取消勾选后
+  ; 快捷方式保持旧指向（WeaselDeployer/WeaselDictQuery），点开即"无法运行"。
+  SectionIn RO
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\$(DISPLAYNAME)"
+  ; fix89：老安装留下的快捷方式可能仍指向已删除的 C++ exe（WeaselDeployer/WeaselDictQuery）。
+  ; 先全部删掉再重建，保证每个条目都指向 Rust 版。
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICTMGR).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORQUERY).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMAKEDICT).lnk"
+  Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFOREXPORT).lnk"
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMANUAL).lnk" "$INSTDIR\README.txt"
   ; 2026-11-16（回退）：四个独立入口恢复。
   Delete "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDAMAO).lnk"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICTMGR).lnk" "$INSTDIR\WeaselDictManager.exe"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORQUERY).lnk" "$INSTDIR\WeaselDictQuery.exe"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMAKEDICT).lnk" "$INSTDIR\WeaselMakeDict.exe"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFOREXPORT).lnk" "$INSTDIR\WeaselDictExport.exe"
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICTMGR).lnk" "$INSTDIR\dict_manager.exe"
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORQUERY).lnk" "$INSTDIR\dict_query.exe"
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMAKEDICT).lnk" "$INSTDIR\make_dict.exe"
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFOREXPORT).lnk" "$INSTDIR\make_dict.exe"
   ; 2026-11-16：删掉指向 WeaselUpdate.exe 的「源码更新」快捷方式。
   ; 该程序自 2026-11-12 定案起**不再随包分发**（会被远端换掉 rime.dll / weaselx64.dll，
   ; 是"装完变回旧件"的直接来源），但快捷方式一直留着 —— 点开就是"找不到文件"。
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk" "$INSTDIR\WeaselDeployer.exe" "/dict" "$SYSDIR\shell32.dll" 6
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\WeaselDeployer.exe" "/sync" "$SYSDIR\shell32.dll" 26
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\weasel_deploy.exe" "" "$SYSDIR\shell32.dll" 21
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk" "$INSTDIR\weasel_deploy.exe" "/dict" "$SYSDIR\shell32.dll" 6
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\weasel_deploy.exe" "/sync" "$SYSDIR\shell32.dll" 26
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\weasel_deploy.exe" "/deploy" "$SYSDIR\shell32.dll" 144
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSERVER).lnk" "$INSTDIR\WeaselServer.exe" "" "$INSTDIR\WeaselServer.exe" 0
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/weaseldir" "$SYSDIR\shell32.dll" 19
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETUP).lnk" "$INSTDIR\WeaselSetup.exe" "" "$SYSDIR\shell32.dll" 162
+  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETUP).lnk" "$INSTDIR\register_rust_tsf.exe" "" "$SYSDIR\shell32.dll" 162
   CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUNINSTALL).lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
 
 SectionEnd
@@ -1240,7 +1278,13 @@ Section "Uninstall"
   Exec '"$INSTDIR\WeaselServer.exe" /quit'
   nsExec::Exec 'taskkill /F /IM WeaselServer.exe'
 
+  ; fix77：仅当旧版残留 WeaselSetup.exe 时才调用其反注册；新包不再分发它。
+  IfFileExists "$INSTDIR\WeaselSetup.exe" 0 skip_cpp_unreg
   ExecWait '"$INSTDIR\WeaselSetup.exe" /u'
+skip_cpp_unreg:
+  Delete "$SYSDIR\weaselx64.dll"
+  Delete "$SYSDIR\weasel.dll"
+  Delete "$SYSDIR\weasel.ime"
 
   ; 2026-11-24：Rust TSF 反注册。
   ; 先用它自己的 DllUnregisterServer 清 profile，再删 CLSID 键兜底 ——

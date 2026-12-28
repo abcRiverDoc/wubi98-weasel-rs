@@ -19,10 +19,12 @@ use crate::engine::key_event::KeyEvent;
 use crate::engine::session::Session;
 use crate::lever::deployer::Deployer;
 
+// fix86：公开给 Rust 版 weasel_deploy 使用（设置对话框 / 词典管理复用同一张 levers 表）。
+// `pub use levers::*;` 会因模块私有而报错，故用 `pub use self::levers` 的等效写法。
 /// Minimal `levers` module backing WeaselDeployer's settings dialog.
 /// Kept as a child module so it can reuse the private helpers below.
 #[path = "c_api_levers.rs"]
-mod levers;
+pub mod levers;
 
 type Bool = c_int;
 type RimeSessionId = usize;
@@ -82,7 +84,7 @@ impl Global {
         // 2026-11-06 修：部署产物（`<user>/build`）必须排在**最前**。
         // 之前只有 [user, shared]，而用户根目录下没有 default.yaml，
         // 于是 Engine 的 Switcher 读到的是安装目录那份只有拼音方案的
-        // default.yaml → 方案选单里没有五笔、「标准98」切不过去。
+        // default.yaml → 方案选单里没有五笔、「标准98五笔」切不过去。
         // 与 config_file_candidates 的顺序保持一致：build → user → shared。
         let build = self.build_dir();
         if build.is_dir() {
@@ -1384,7 +1386,7 @@ fn collect_schema_list(g: &Global) -> Vec<(String, String)> {
     }
     // 2026-11-06 修：必须包含 `<user>/build`，且排在 shared 之前。
     // 旧版只扫 [shared, user]，用户根目录没有 default.yaml 时，
-    // `get_schema_list` 只返回出厂的 luna_pinyin → 方案选单里根本没有五笔/标准98。
+    // `get_schema_list` 只返回出厂的 luna_pinyin → 方案选单里根本没有五笔/标准98五笔。
     let mut dirs: Vec<String> = Vec::new();
     let build = g.build_dir();
     if build.is_dir() {

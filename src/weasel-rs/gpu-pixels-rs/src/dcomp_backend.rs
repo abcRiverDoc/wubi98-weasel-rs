@@ -76,6 +76,8 @@ pub struct DComp {
     dc: ID2D1DeviceContext,
     target: Option<ID2D1Bitmap1>,
     size: (u32, u32),
+    /// fix72：所属窗口（跨 DPI 多屏换算用）。
+    hwnd: HWND,
     dwrite: Option<IDWriteFactory>,
     /// 坏笑柯基贴图（设备相关，只建一次）
     dog_bmp: Option<ID2D1Bitmap>,
@@ -607,6 +609,16 @@ impl DComp {
     }
 
     fn try_create(hwnd: HWND, w: u32, h: u32) -> Result<Self> {
+        // fix72：跨 DPI 多屏 SystemAware 宿主 SwapChain 与 SetWindowPos 坐标一致性
+        // （借鉴 rime/weasel #2024）。默认关闭，仅 WEASEL_DPI_FIX=1 时按窗口实际 DPI
+        // 换算物理像素，避免影响已在验证的 96 DPI 单屏路径。
+        let dpi = dpi_for_window(hwnd);
+        let (w, h) = dpi_aware_size(w, h, dpi);
+        if (dpi - 96.0).abs() >= 0.1 {
+            crate::log_event(&format!(
+                "DComp: dpi={dpi:.0} 逻辑→物理 {w}x{h}（WEASEL_DPI_FIX）"
+            ));
+        }
         unsafe {
             let mut dev: Option<ID3D11Device> = None;
             let mut ctx: Option<ID3D11DeviceContext> = None;
@@ -671,6 +683,7 @@ impl DComp {
                 dc,
                 target: None,
                 size: (w, h),
+                hwnd,
                 dwrite,
                 _dev: dev.clone(),
                 _dxgi: dxgi_dev.clone(),
@@ -756,6 +769,7 @@ impl DComp {
     }
 
     pub fn resize(&mut self, w: u32, h: u32) -> bool {
+        let (w, h) = dpi_aware_size(w, h, dpi_for_window(self.hwnd));
         if w == 0 || h == 0 || (w, h) == self.size {
             return true;
         }
@@ -1080,5 +1094,53 @@ impl DComp {
         }
         drop(dc);
         self.end()
+    }
+}
+
+// ---------------- fix72：跨 DPI 多屏坐标一致性 ----------------
+
+/// 读取窗口实际 DPI；异常值回退 96.0。
+pub fn effective_dpi(raw: u32) -> f32 {
+    if (48..=480).contains(&raw) {
+        raw as f32
+    } else {
+        96.0
+    }
+}
+
+pub fn dpi_for_window(hwnd: HWND) -> f32 {
+    unsafe { effective_dpi(windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd)) }
+}
+
+/// 逻辑尺寸 → SwapChain 物理像素。默认关闭（保持已验证的 96 DPI 路径不变）；
+/// `WEASEL_DPI_FIX=1` 时按窗口实际 DPI 换算，解决 SystemAware 宿主跨屏裁剪。
+pub fn dpi_aware_size(w: u32, h: u32, dpi: f32) -> (u32, u32) {
+    let on = std::env::var("WEASEL_DPI_FIX")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if !on || (dpi - 96.0).abs() < 0.1 {
+        return (w, h);
+    }
+    (
+        (w as f32 * dpi / 96.0).round().max(1.0) as u32,
+        (h as f32 * dpi / 96.0).round().max(1.0) as u32,
+    )
+}
+
+#[cfg(test)]
+mod dpi_tests {
+    use super::*;
+
+    #[test]
+    fn fix72_effective_dpi_and_size_conversion() {
+        assert_eq!(effective_dpi(0), 96.0);
+        assert_eq!(effective_dpi(144), 144.0);
+        assert_eq!(effective_dpi(9999), 96.0);
+        assert_eq!(dpi_aware_size(400, 200, 96.0), (400, 200));
+        assert_eq!(dpi_aware_size(400, 200, 144.0), (400, 200)); // 默认关闭
+        std::env::set_var("WEASEL_DPI_FIX", "1");
+        assert_eq!(dpi_aware_size(400, 200, 144.0), (600, 300));
+        assert_eq!(dpi_aware_size(400, 200, 120.0), (500, 250));
+        std::env::remove_var("WEASEL_DPI_FIX");
     }
 }

@@ -165,9 +165,8 @@ const ID_WORD_EDIT: usize = 1000;
 const ID_OK: usize = 1001;
 const ID_CANCEL: usize = 1002;
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {

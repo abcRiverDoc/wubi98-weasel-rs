@@ -35,6 +35,12 @@ pub struct Style {
     pub font_point: i32,
     /// 注释字号（pt），C++ 对应 `style/comment_font_point`。
     pub comment_font_point: i32,
+    /// fix68（借鉴 rime/weasel #2041）：候选首显延迟 ms。
+    /// 形码盲打可设 80~150，停手后才首显；显示后即时更新；默认 0 = 旧行为。
+    pub candidate_delay_ms: u64,
+    /// fix71（借鉴 rime/weasel #1964）：游戏宿主 pbShow=FALSE 但不自绘时，
+    /// 允许强制显示外置候选窗；默认 false。
+    pub force_external_candidate: bool,
     /// 候选正文字体族名（来自 `weasel.yaml` 的 `font_face`）。
     ///
     /// 2026-11-26 用户「候选字体调用也有问题，应该用安装包里面的姑苏」——
@@ -65,6 +71,8 @@ impl Default for Style {
             ],
             font_point: 48,
             comment_font_point: 14,
+            candidate_delay_ms: 0,
+            force_external_candidate: false,
             // 默认就是安装包自带的姑苏行书（随包分发，见 data/fonts/）
             font_face: "姑苏行书".into(),
             source: "内置默认（graphite）".into(),
@@ -211,6 +219,13 @@ fn load_uncached() -> Style {
                     st.comment_font_point = n;
                 }
             }
+        } else if let Some(v) = t.strip_prefix("candidate_delay:") {
+            if let Ok(n) = v.split('#').next().unwrap_or("").trim().parse::<u64>() {
+                st.candidate_delay_ms = n.min(2000);
+            }
+        } else if let Some(v) = t.strip_prefix("force_external_candidate:") {
+            let v = v.split('#').next().unwrap_or("").trim();
+            st.force_external_candidate = matches!(v, "1" | "true" | "yes" | "on");
         }
     }
 

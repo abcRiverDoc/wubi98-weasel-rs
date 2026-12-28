@@ -197,7 +197,7 @@ pub struct Engine {
     /// 正在重放合成按键。
     ///
     /// C++ `KeyBinder::redirecting_` 在**整个同步递归转发期间**为 true，用来挡住
-    /// 自指绑定（标准98方案就有 `{send: space, accept: space, when: has_menu}`）。
+    /// 自指绑定（标准98五笔方案就有 `{send: space, accept: space, when: has_menu}`）。
     /// 本实现把转发改成排队重放，`perform_binding` 里那个瞬时标志在重放时早已
     /// 复位，于是同一个空格被无限转发：100% CPU + 一直占着 c_api 全局锁 ⇒
     /// 候选上不了屏、整个输入法卡死（2026-11-06 实测）。把标志提升到整个重放

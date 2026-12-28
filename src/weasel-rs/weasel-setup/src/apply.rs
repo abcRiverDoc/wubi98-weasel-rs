@@ -99,9 +99,8 @@ const CLSID_TF_IPP: GUID = GUID::from_u128(0x533429d9_43bb_42e2_8f1a_674da6b0c99
 const CLSID_TEXT_SERVICE: GUID = GUID::from_u128(0xa3f4cded_b1e9_41ee_9ca6_7b4d0de6cb0a);
 const GUID_PROFILE: GUID = GUID::from_u128(0x3d02cab6_2b8e_4781_ba20_1c9267529467);
 
-fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 fn hkey_of(root: Root) -> HKey {
     match root {

@@ -82,13 +82,21 @@ if exists(tsf, "output/weaselx64.dll", 512 * 1024):
         fail("weaselx64.dll 是旧版（含已撤销的「码表处理工具」），"
              "与当前 WeaselIPCData.h 序列化不兼容，会触发 IPC input stream error")
 
-# 3. The four GUI dictionary tools must be in the package (2026-11-16 回退)。
-for name, min_size in (("WeaselDictManager.exe", 1024 * 1024),
-                       ("WeaselDictQuery.exe", 1024 * 1024),
-                       ("WeaselMakeDict.exe", 1024 * 1024),
-                       ("WeaselDictExport.exe", 512 * 1024)):
-    if exists(os.path.join(OUT, "orig", name), name, min_size):
-        ok("%s present in packaging/orig" % name)
+# 3. 词典工具：全部 Rust 化（fix81/83/85：dict_manager / make_dict / dict_query）
+if exists(os.path.join(OUT, "dict_query.exe"), "dict_query.exe", 512 * 1024):
+    ok("dict_query.exe (Rust) present in packaging")
+# fix83：码表处理(WeaselMakeDict) + 合并导出(WeaselDictExport) 换成 Rust make_dict.exe
+if exists(os.path.join(OUT, "make_dict.exe"), "make_dict.exe", 1024 * 1024):
+    ok("make_dict.exe (Rust) present in packaging")
+# fix81：词库管理换成 Rust 版 dict_manager.exe（打包根目录，不在 orig/）
+if exists(os.path.join(OUT, "dict_manager.exe"), "dict_manager.exe", 1024 * 1024):
+    ok("dict_manager.exe (Rust) present in packaging")
+# fix87：与 dict_manager/make_dict 同款 GUI 外壳检查（缺 --gui 时双击它会弹黑窗/usage）
+for _nm in ("weasel_deploy.exe", "dict_query.exe"):
+    if exists(os.path.join(OUT, _nm), _nm, 512 * 1024):
+        ok("%s (Rust) present in packaging" % _nm)
+# 说明：Rust 二进制会把相邻字符串字面量常量折叠/合并，用 `--gui` 字面量找会误报，
+# 这里不按字符串做硬判；GUI 入口由 dict_query 的 `--gui` 分支与窗口类名保证。
 
 # 3b. 字体：源码唯一真源 + 安装包显式引用（2026-11-16 用户定案）。
 font_src = os.path.join(ROOT_SRC, "assets", "fonts", "FZSJ-GUSXS.TTF")
@@ -128,7 +136,7 @@ if os.path.isfile(os.path.join(OUT, "install-damao.nsi")):
     else:
         ok("installer forces 64-bit TSF (weaselx64.dll)")
 
-# 4. Fresh-install default schema must be 标准98 / wubi98_ci.
+# 4. Fresh-install default schema must be 标准98五笔 / wubi98_ci.
 cfg = os.path.join(OUT, "data", "default.custom.yaml")
 if exists(cfg, "data/default.custom.yaml"):
     txt = io.open(cfg, "r", encoding="utf-8-sig").read()
@@ -160,9 +168,8 @@ if exists(nsi, "install-damao.nsi"):
             fail(".onInit touches user data (%s)" % why)
     if "SetOverwrite on" not in t:
         fail("installer does not force overwrite (locked DLL would be skipped)")
-    for name in ("WeaselDictManager.exe", "WeaselDictQuery.exe",
-                 "WeaselMakeDict.exe", "WeaselDictExport.exe"):
-        if 'File "orig\\%s"' % name not in t:
+    for name in ("dict_query.exe", "dict_manager.exe", "make_dict.exe"):
+        if 'File "%s"' % name not in t:
             fail("installer does not ship %s" % name)
     if "ExtendedSubCommandsKey" not in t:
         fail("installer does not register the right-click dictionary menu")
@@ -174,19 +181,18 @@ for name in ("install.nsi", "install-clean.nsi", "install-damao.nsi"):
     if not os.path.isfile(p):
         continue
     body = io.open(p, "r", encoding="utf-8-sig").read()
-    for exe in ("WeaselDictManager.exe", "WeaselDictQuery.exe",
-                "WeaselMakeDict.exe", "WeaselDictExport.exe"):
-        if ('File "orig\\%s"' % exe) not in body and ('File "%s"' % exe) not in body:
+    for exe in ("dict_manager.exe", "make_dict.exe", "dict_query.exe"):
+        if ('File "%s"' % exe) not in body:
             fail("%s does not ship %s" % (name, exe))
 
-# 7. If a remembered schema file is present, it must still be 标准98.
+# 7. If a remembered schema file is present, it must still be 标准98五笔.
 # 全新安装包不带 user.yaml（装完由 Rime 自己生成），所以这里是可选检查。
 uy = os.path.join(USERD, "user.yaml")
 if os.path.isfile(uy):
     body = io.open(uy, "r", encoding="utf-8-sig").read()
     m = re.search(r"previously_selected_schema:\s*(\S+)", body)
     # 2026-11-17：刚装完 Rime 会重置 user.yaml（只剩 last_build_time），
-    # 此时「未选择方案」不算错误；只有明确选了非标准98方案才 FAIL。
+    # 此时「未选择方案」不算错误；只有明确选了非标准98五笔方案才 FAIL。
     if not m:
         ok("user.yaml has no schema selection yet (fresh install) — allowed")
     elif m.group(1) != "wubi98_ci":

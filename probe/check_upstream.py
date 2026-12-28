@@ -37,11 +37,21 @@ REPOS = [
     # 纳入每轮同步；只取「渲染/输入解耦、Host↔UI Protobuf v1 契约、revision/epoch、Job Object」
     # 架构思路（fix63/fix64 已参考其「UI 按自己节奏渲染」），不复制代码、全流程保持 Rust。
     "fxliang/rime.toy",
+    # 2026-12-27 用户定案：同赛道五笔项目纳入每轮必查（只学机制不抄代码）。
+    # 海峰五笔：86/98 双版、10 万余字、四档词库，98 生僻字覆盖度对照（我方 31,868 字）。
+    "haifengwubi/haifengwubi",
+    # 薄壳 TSF + 独立引擎进程，与本项目进程结构同构；20.7 万词库含古诗词整句，整句组织对照。
+    "whatisnull/wubi-ime",
 ]
 # 2026-12-05 核实：青简官方 GitHub 账号 qingjian-team 已整体 404（用户/repo/releases
 # API 全 404、组织下 0 仓库），但官网 qingjian.app 仍在引用旧地址；官方同步镜像在
 # Gitee 且活跃（本体 12-03、models 12-04 有推送）。改从 Gitee 拉取提交。
-GITEE_REPOS = ["qingjian-team/qingjian"]
+GITEE_REPOS = [
+    "qingjian-team/qingjian",
+    # 2026-12-27 用户定案：风行五笔（纯 Rust 前端 TSF + 独立引擎、不依赖 Rime），
+    # 智能标点配对光标定位、修 WPS 状态栏闪现、热路径降分配、9.8 万词库 + Unicode17 CJK A~J。
+    "cztj/fxwb",
+]
 # 用户 2026-11-29 15:17 指定：整个 ximeiorg 组织为必查对象
 ORG = "ximeiorg"
 

@@ -219,6 +219,19 @@ pub struct ServerState {
     /// fix31（借鉴 WindInput b54653e0）：切方案/引擎重建后清空组合，
     /// 并通过响应通知 TSF 主动 EndComposition，避免嵌入编码残留在宿主里。
     pub drop_composition: bool,
+    /// fix74：陈桥式用户语句库（上屏自动积累 + 关联语句提示，融入 AI 补全快通道）。
+    pub sentences: crate::sentence_memory::SentenceMemory,
+    /// fix74：当前展示的语句提示整句 = (会话 id, 已上屏前文 + 提示续写)。
+    /// 供 `Ctrl+.` 取整句 / `Ctrl+,` 逐字加长 + 空格取前缀，不占符号键。
+    pub sentence_hint: Option<(u32, String)>,
+    /// fix74：`Ctrl+,` 逐字加长时的当前前缀字数。
+    pub sentence_prefix_len: usize,
+    /// fix75：上一次展示 AI 行时的原生首选候选（用户即将上屏的内容）与补全文本。
+    /// 首选上屏后把仍贴合新前文的续写结转为「上屏后语句提示」，避免补全闪没。
+    pub last_top1: HashMap<u32, String>,
+    pub last_ai_texts: HashMap<u32, Vec<String>>,
+    /// fix75：结转待延续的语句提示，键为 (会话, 新签名)。
+    pub ai_carry_over: HashMap<u32, (String, Vec<String>)>,
 }
 
 /// C++ `expand_ibus_modifier()` 的等价实现。
@@ -305,6 +318,14 @@ impl ServerState {
             private_sessions: HashSet::new(),
             suppressed_stack: HashMap::new(),
             drop_composition: false,
+            sentences: crate::sentence_memory::SentenceMemory::new(
+                crate::sentence_memory::SentenceMemory::default_path(),
+            ),
+            sentence_hint: None,
+            sentence_prefix_len: 0,
+            last_top1: HashMap::new(),
+            last_ai_texts: HashMap::new(),
+            ai_carry_over: HashMap::new(),
         };
         st.initialize_engine();
         // 以形查音索引：C++ 在首次用到时懒加载；这里在启动时加载一次，
@@ -1008,23 +1029,30 @@ impl ServerState {
                 .get(&id)
                 .map(|t| t.elapsed().as_millis())
                 .unwrap_or(u128::MAX);
+            // fix82：带上「距最后一次用户按键」的毫秒数 → 用户在交互窗口内不换批。
+            let user_input_ms = self.last_key.elapsed().as_millis();
             if !self.ai_shown_texts.is_empty()
-                && !crate::ai_complete::ai_display_allowed(
+                && !crate::ai_complete::ai_display_allowed_with_user(
                     &prev,
                     &texts,
                     last_change,
                     count_changed,
+                    user_input_ms,
                 )
             {
                 return;
             }
         }
+        // fix75：记下本次展示时的原生首选候选与补全文本，供首选上屏后结转续写。
+        self.last_top1
+            .insert(id, snap.candidates.first().cloned().unwrap_or_default());
         // 通过了稳定器：记下这次实际显示的文本与定稿时刻（供后续替换判定）。
         // · 文本变了（换批）→ 刷新 ai_shown_at（最短稳定期重新起算）。
         // · 同一批里只增不减（1→2→3 条）→ 不动 ai_shown_at，只让 CAP 到点后放行。
         {
             let changed = self.ai_shown_texts.get(&id).map(|p| p != &texts).unwrap_or(true);
             self.ai_shown_texts.insert(id, texts.clone());
+            self.last_ai_texts.insert(id, texts.clone());
             if changed {
                 self.ai_shown_at.insert(id, Instant::now());
                 self.ai_shown_count_at.remove(&id);

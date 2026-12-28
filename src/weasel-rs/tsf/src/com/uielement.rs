@@ -160,6 +160,16 @@ impl ITfCandidateListUIElement_Impl for CandidateList_Impl {
     }
 }
 
+/// fix71：游戏/全屏宿主 `BeginUIElement` 返回 `pbShow=FALSE` 却不自绘时的兜底开关。
+/// 默认关闭；`WEASEL_UIELEMENT_FORCE_EXTERNAL=1` 或 weasel.yaml
+/// `style/force_external_candidate: 1` 打开。
+pub fn force_external_enabled() -> bool {
+    let env_on = std::env::var("WEASEL_UIELEMENT_FORCE_EXTERNAL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    env_on || crate::style::load().force_external_candidate
+}
+
 /// 同步候选列表到宿主 UIElement。返回 `true` = 照常显示外置候选窗；
 /// `false` = 宿主明确要求自绘，外置候选窗应隐藏。
 ///
@@ -194,7 +204,11 @@ pub fn publish(
                     // 重建交给 EndUIElement（见 clear）后的下一次 Begin。
                 }
             }
-            show_external = !p.shared.host_hides.load(Ordering::Acquire);
+            let host_hides = p.shared.host_hides.load(Ordering::Acquire);
+            show_external = !host_hides || force_external_enabled();
+            if host_hides && show_external {
+                log_line("UIElement: 宿主自绘但 force_external 已开 → 仍显示外置候选窗");
+            }
             return;
         }
         let Ok(manager) = thread_mgr.cast::<ITfUIElementMgr>() else {
@@ -217,7 +231,10 @@ pub fn publish(
                 let host_hides = !show.as_bool();
                 shared.host_hides.store(host_hides, Ordering::Release);
                 shared.shown.store(!host_hides, Ordering::Release);
-                show_external = !host_hides;
+                show_external = !host_hides || force_external_enabled();
+                if host_hides && show_external {
+                    log_line("UIElement: BeginUIElement pbShow=FALSE，force_external 已开 → 外置候选窗照常显示");
+                }
                 log_line(&format!(
                     "UIElement: BeginUIElement ok id={id} pbShow={} → 外置候选窗{}",
                     show.as_bool(),

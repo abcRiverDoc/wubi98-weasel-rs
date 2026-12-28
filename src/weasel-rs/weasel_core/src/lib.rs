@@ -41,6 +41,7 @@ pub mod schema_chain;
 pub mod special;
 pub mod wire;
 pub mod window;
+pub mod util;
 pub mod wubi;
 
 use std::ffi::{c_char, CStr, CString};

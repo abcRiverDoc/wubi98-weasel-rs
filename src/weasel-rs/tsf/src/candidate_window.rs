@@ -328,6 +328,8 @@ fn line_h_now() -> i32 {
         //   拆分关（默认只显候选）→ 2.0× 字宽（小球，看得清候选即可）
         //   拆分开（要显示字根/拼音/编码五行）→ 3.2× 字宽（大球，容得下分层）
         // 2026-12-03：拆分开(含z反查)球放大到3.5×——字根分两行要看得清。
+        // 2026-12-10 定案：查询场景（lookup）×1.7 由 font_px_now 的 lookup_zoom 处理，
+        // 球径倍率保持 2.4；拆分开关（热键）打开才用 3.5× 大球。
         let mult = if SPLIT_ON.load(std::sync::atomic::Ordering::Relaxed) { 7.0f32 / 2.0 } else { 2.4 };
         let side = (mult * base as f32) as i32 + 2 * pad;
         // C++ QingjianGapOf：gapY = clamp(side*12%, 4, 18)。
@@ -1023,10 +1025,7 @@ thread_local! {
 
 /// fix65：当前 Unix 毫秒（与 com::now_unix_ms 同源）。
 fn now_unix_ms2() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    weasel_core::util::now_ms()
 }
 
 /// fix65：标记刚发生过一次「按键路径 show」（非 AI 帧）。
@@ -1319,7 +1318,7 @@ fn radical_font_family() -> Option<&'static str> {
 /// 贪心折行：按实测宽度切，**不限行数**（调用方再决定缩字号还是截断）。
 ///
 /// 为什么不用 GDI 的 `DT_WORDBREAK`：中文没有空格，GDI 断不开；
-/// 英文虽然能按空格断，但 `<作者邮箱>` 这种整串没空格也断不开。
+/// 英文虽然能按空格断，但 `<占位邮箱>` 这种整串没空格也断不开。
 /// 所以统一按字符宽度累加。
 ///
 /// 宽度单位是「字宽」：汉字算 1.0，ASCII 算 0.55（与 `measure` 一致）。
@@ -1479,6 +1478,19 @@ pub static SPLIT_PINYIN: std::sync::atomic::AtomicBool =
 
 pub fn split_on() -> bool { SPLIT_ON.load(std::sync::atomic::Ordering::Relaxed) }
 
+/// fix88（用户 2026-12-28：「z键反查时直接显示 不要再用热键打开」）：
+/// 候选球是否展开字根/拼音/编码两行。
+///
+/// 规则：
+///   * 普通五笔输入 —— 仍看 `SPLIT_ON`（默认关，热键或设置开）。
+///   * **查询场景（z 反查 / ~ 以形查音）—— 总是展开，不再依赖 Ctrl+Shift+H。**
+///     `LOOKUP_ACTIVE` 由 `apply_response` 从 preedit 的 `〔拼音反查〕` / `〔以形查音〕`
+///     / `~` 判定并写入，所以 z 反查一出候选就自动带拆分+拼音+编码。
+pub fn split_active() -> bool {
+    SPLIT_ON.load(std::sync::atomic::Ordering::Relaxed)
+        || LOOKUP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn toggle_split() -> bool {
     let v = !SPLIT_ON.load(std::sync::atomic::Ordering::Relaxed);
     SPLIT_ON.store(v, std::sync::atomic::Ordering::Relaxed);
@@ -1578,9 +1590,9 @@ fn word_radicals(text: &str) -> Option<String> {
 }
 
 fn comment_for_ball(c: &Candidate) -> String {
-    let split_on = SPLIT_ON.load(std::sync::atomic::Ordering::Relaxed);
+    // fix88：查询场景（z 反查 / 以形查音）总是展开；普通输入仍受 SPLIT_ON 控制。
     let is_lookup = LOOKUP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed);
-    comment_for_ball_gated(c, split_on, is_lookup)
+    comment_for_ball_gated(c, split_active(), is_lookup)
 }
 
 /// **2026-12-03**：原始光标 y 落在所在显示器工作区之外（WPS 实测恒 1230）= 垃圾。
@@ -1873,9 +1885,8 @@ fn comment_for_ball_gated(c: &Candidate, split_on: bool, is_lookup: bool) -> Str
         return String::new();
     }
     // 2026-12-03 用户定案：普通五笔输入默认只显候选字（热键才展开）。
-    // 但 **z反查 / 以形查音是查询场景，必须直接显示**：
-    //   z反查 → query_pinyin 有值；以形查音 → query_code 有值。
-    // 这两类不再依赖 Ctrl+Shift+H（用户反馈以形查音热键很难打开）。
+    // fix88：z反查 / 以形查音是查询场景，**直接显示**（不再依赖 Ctrl+Shift+H）。
+    // `split_on` 由 `split_active()` 传入 —— lookup 场景恒为 true。
     if !split_on && !is_lookup {
         return String::new();
     }
@@ -3780,6 +3791,8 @@ mod frame_dedup_tests {
 mod ball_layout_tests {
     use super::*;
     use crate::cand::Candidate;
+    // 两个测试都改全局 LOOKUP_ACTIVE，并行执行会互相打架（fix77 消除偶发失败）。
+    static LOOKUP_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn cand(text: &str) -> Candidate {
         Candidate { text: text.to_string(), comment: String::new() }
@@ -3837,6 +3850,7 @@ mod ball_layout_tests {
 
     #[test]
     fn query_scene_scales_font_and_line_height_together() {
+        let _g = LOOKUP_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // 2026-12-10：查询场景球与字 ×1.7——字号与行高必须同比例联动，
         // 否则字溢出球或球大窗口小。球面档下 line_h_now 基于 font_px_now，
         // 两态比值都应 ≈1.7。
@@ -3856,6 +3870,7 @@ mod ball_layout_tests {
 
     #[test]
     fn lookup_zoom_1_7_only_in_query_scene() {
+        let _g = LOOKUP_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // 2026-12-10 用户定案：以形查音/z 反查场景球与字 ×1.7，普通输入 ×1.0。
         set_lookup_active(false);
         assert_eq!(lookup_zoom(), 1.0, "普通输入不得放大");

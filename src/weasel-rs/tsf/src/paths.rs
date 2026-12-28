@@ -99,16 +99,10 @@ pub fn carethelp_exe() -> Option<PathBuf> {
 }
 
 /// 当前安装目录（供日志/诊断用）。
+///
+/// fix79：统一委托给 `weasel_core::util::install_dir`（与 tray/deploy-check 共用一套口径）。
 pub fn install_dir() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("WEASEL_ROOT") {
-        let pb = PathBuf::from(&p);
-        if pb.is_dir() {
-            return Some(pb);
-        }
-    }
-    self_dir()
-        .filter(|d| d.join("WeaselServer.exe").exists())
-        .or_else(|| find_in_installed("WeaselServer.exe").and_then(|p| p.parent().map(|d| d.to_path_buf())))
+    weasel_core::util::install_dir()
 }
 
 #[cfg(test)]

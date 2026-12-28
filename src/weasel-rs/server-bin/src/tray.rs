@@ -845,13 +845,14 @@ mod win32 {
         let user_dir = std::path::Path::new(&appdata).join("Rime");
         match action {
             TrayAction::Quit => return true,
-            TrayAction::Deploy => run_exe(&install.join("WeaselDeployer.exe"), Some("/deploy")),
-            TrayAction::Settings => run_exe(&install.join("WeaselDeployer.exe"), None),
-            TrayAction::DictManagement => {
-                run_exe(&install.join("WeaselDeployer.exe"), Some("/dict"))
-            }
+            // fix79：/deploy 与 /sync 优先走纯 Rust 的 weasel_deploy.exe；
+            // 该 exe 不存在（旧版安装）才回退 C++ WeaselDeployer.exe。
+            TrayAction::Deploy => run_deploy_or_legacy(&install, "/deploy"),
+            // fix86：设置/词典管理优先走纯 Rust weasel_deploy.exe；没有才回退 C++。
+            TrayAction::Settings => run_deploy_or_legacy(&install, ""),
+            TrayAction::DictManagement => run_deploy_or_legacy(&install, "/dict"),
             TrayAction::DictExport => run_exe(&install.join("WeaselDictExport.exe"), None),
-            TrayAction::Sync => run_exe(&install.join("WeaselDeployer.exe"), Some("/sync")),
+            TrayAction::Sync => run_deploy_or_legacy(&install, "/sync"),
             TrayAction::Wiki => open_url("https://rime.im/docs/"),
             TrayAction::Homepage => open_url("https://rime.im/"),
             TrayAction::Forum => open_url("https://rime.im/discuss/"),
@@ -868,6 +869,17 @@ mod win32 {
             }
         }
         false
+    }
+
+    /// fix79：优先纯 Rust 部署器 `weasel_deploy.exe`，没有时回退 C++ WeaselDeployer.exe。
+    fn run_deploy_or_legacy(install: &std::path::Path, arg: &str) {
+        let rust = install.join("weasel_deploy.exe");
+        let arg_opt = if arg.is_empty() { None } else { Some(arg) };
+        if rust.exists() {
+            run_exe(&rust, arg_opt);
+        } else {
+            run_exe(&install.join("WeaselDeployer.exe"), arg_opt);
+        }
     }
 
     fn run_exe(path: &std::path::Path, arg: Option<&str>) {

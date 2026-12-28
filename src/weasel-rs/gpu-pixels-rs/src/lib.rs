@@ -54,6 +54,27 @@ static mut CLASS_ATOM: u16 = 0;
 /// 定位缓存：与 C++ `g_last_move_x/y` 同职责，避免每帧重复 SetWindowPos。
 static mut LAST_X: i32 = i32::MIN;
 static mut LAST_Y: i32 = i32::MIN;
+/// fix84（用户 2026-12-28「按下字母后第一个候选出来慢」）：
+/// 首帧 cloak+DwmFlush 协议只在**窗口第一次显示**时走一次（防 fix64/77 的首帧重叠）。
+/// 后续 hidden→show 不再 cloak/DwmFlush —— 否则每次显示都要阻塞等 DWM 合成一帧（~16ms），
+/// 短时间频繁隐藏/显示时首候选明显变慢。窗口销毁（GpuReleaseIdle）时复位。
+static mut FIRST_FRAME_DONE: bool = false;
+
+/// fix77：DWMWA_CLOAK 首帧协议（借鉴 ksqsf/weasel-rs 4eb09372，只学机制）。
+///
+/// 窗口创建/隐藏后先 cloak（DWM 仍合成但不显示任何像素），等 DComp 画完完整一帧、
+/// SetWindowPos 定位与尺寸都对齐、DwmFlush 合成落地后再解除 cloak —— 第一眼就是
+/// 完整候选帧，杜绝「空窗/旧帧先出现 → 新帧叠上来」的首次打字候选重叠。
+unsafe fn set_cloak(hw: HWND, hidden: bool) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    let v = i32::from(hidden);
+    let _ = DwmSetWindowAttribute(
+        hw,
+        DWMWA_CLOAK,
+        (&v as *const i32).cast(),
+        std::mem::size_of_val(&v) as u32,
+    );
+}
 
 fn log_event(s: &str) {
     // 进包后不能依赖开发机绝对路径；统一写 %TEMP%，失败静默不影响主流程。
@@ -131,9 +152,10 @@ unsafe fn ensure_window(w: i32, h: i32) -> Option<HWND> {
             // 原来创建窗口后立刻 ShowWindow+UpdateWindow —— 此时 DComp 合成链还没建、
             // 第一帧也没画，窗口先以「空白/未合成」状态出现在屏幕上，随后第一帧
             // 才 Present（且窗口尺寸在 n=1→2→3 之间还会变）→ 视觉上就是「候选叠在一起」。
-            // 现在创建后**保持隐藏**，由 GpuShowFrame 先画完完整一帧再一次性
-            // SWP_SHOWWINDOW（与 143 次尺寸变化帧规程同源：隐藏→画→显示）。
-            log_event(&format!("窗口已建 hwnd={:?} {}x{}（保持隐藏，等首帧画完再显示）", hwnd_new.0, w, h));
+            // 现在创建后**保持隐藏 + DWMWA_CLOAK**，由 GpuShowFrame 先画完完整一帧、
+            // DwmFlush 合成落地后再一次性解除 cloak 并显示（fix77，补 fix64 残留的首帧重叠）。
+            set_cloak(hwnd_new, true);
+            log_event(&format!("窗口已建 hwnd={:?} {}x{}（保持隐藏+cloak，等首帧画完再显示）", hwnd_new.0, w, h));
             Some(hwnd_new)
         }
         Err(e) => {
@@ -279,17 +301,29 @@ pub unsafe extern "system" fn GpuShowFrame(
     let need_show = !IsWindowVisible(hw).as_bool() || resized;
     let moved = x != LAST_X || y != LAST_Y;
     if need_show || moved {
-        // fix64：首次显示（窗口创建后保持隐藏）时，必须同时把尺寸设成当前帧的 w×h
-        // （CreateWindowExW 时的尺寸可能来自更早更小的 n=1 帧）。用 SWP_NOSIZE 会让
-        // 窗口还是旧尺寸、内容按新尺寸画 → 画面被裁/错位看起来像重叠。
-        // 已显示且只是移动时（非首帧、非尺寸变化）才带 SWP_NOSIZE。
+        // fix64/77：每次都把窗口尺寸同步成当前帧的 w×h，杜绝「位置已更新、
+        // 尺寸滞留旧值，而 DComp 交换链与新帧已按新尺寸画」导致的错位/重叠。
         let flags = SWP_NOACTIVATE.0 | SWP_NOZORDER.0
-            | if need_show { SWP_SHOWWINDOW.0 } else { SWP_NOSIZE.0 };
-        let (sw, sh) = if need_show { (w, h) } else { (0, 0) };
-        let _ = SetWindowPos(hw, Some(HWND_TOPMOST), x, y, sw, sh,
+            | if need_show { SWP_SHOWWINDOW.0 } else { 0 };
+        let _ = SetWindowPos(hw, Some(HWND_TOPMOST), x, y, w, h,
                              windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(flags));
         LAST_X = x;
         LAST_Y = y;
+    }
+    if need_show {
+        if !FIRST_FRAME_DONE {
+            // fix77：等 DWM 把已 Present 的完整帧合成落地，再解除 cloak；
+            // 否则第一帧会以空窗/旧内容露出，随后新帧叠上来 → 首次打字候选重叠。
+            use windows::Win32::Graphics::Dwm::DwmFlush;
+            let _ = DwmFlush();
+            set_cloak(hw, false);
+            FIRST_FRAME_DONE = true;
+            log_event("fix77: 首帧合成落地，解除 DWMWA_CLOAK");
+        } else {
+            // fix84：后续 hidden→show 不再 cloak/DwmFlush（首帧协议只用于防首次重叠），
+            // 直接显示当前帧 —— 省掉每帧一次的 DWM 合成等待，首候选即按即显。
+            log_event("fix84: 后续显示直通（不 cloak 不 DwmFlush）");
+        }
     }
     log_event(&format!("GpuShowFrame @ {},{} {}x{} n={} rad_face={:?} ok={}",
                        x, y, w, h, bs.len(), wide(rad_face), ok));
@@ -299,6 +333,8 @@ pub unsafe extern "system" fn GpuShowFrame(
 #[no_mangle]
 pub unsafe extern "system" fn GpuHideFrame() {
     if let Some(hw) = WND {
+        // fix84：隐藏时不再 cloak（cloak+DwmFlush 只用于首次显示防重叠）。
+        // 后续 hidden→show 不再等 DWM 合成，首候选即按即显（用户「按下字母后候选出来慢」）。
         let _ = ShowWindow(hw, SW_HIDE);
     }
 }
@@ -314,6 +350,7 @@ pub unsafe extern "system" fn GpuReleaseIdle() -> i32 {
     dcomp_backend::clear_rad_cache();   // 位图绑定旧 D2D 设备，必须随实例一起释放
     LAST_X = i32::MIN;
     LAST_Y = i32::MIN;
+    FIRST_FRAME_DONE = false;           // fix84：窗口销毁后下次首次显示重新走首帧协议
     log_event("GpuReleaseIdle 已释放");
     0
 }

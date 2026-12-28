@@ -661,19 +661,8 @@ fn draw_label(
     }
 }
 
-/// 像素缩放（DPI）：读一次系统 DPI（96 → 1.0）。
-fn dpi_scale() -> f32 {
-    #[link(name = "user32")]
-    extern "system" {
-        fn GetDpiForSystem() -> u32;
-    }
-    let dpi = unsafe { GetDpiForSystem() };
-    if dpi == 0 {
-        1.0
-    } else {
-        dpi as f32 / 96.0
-    }
-}
+// fix79：dpi_scale 统一复用 crate::com::toast 的实现（同一套 GetDpiForSystem 口径）。
+use crate::com::toast::dpi_scale;
 
 /// 当前 CapsLock 是否开启（读键盘切换状态，不污染按键队列）。
 fn caps_lock_on() -> bool {

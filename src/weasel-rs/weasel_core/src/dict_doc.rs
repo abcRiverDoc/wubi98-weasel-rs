@@ -164,6 +164,11 @@ impl DictDoc {
         &self.data[self.line_off[i]..self.line_off[i] + self.line_len[i]]
     }
 
+    /// 该行是否是一条可解析的词条（跳过 YAML 文件头/结构行/注释）。fix81 供 export 遍历用。
+    pub fn is_entry_line(&self, i: usize) -> bool {
+        self.is_entry.get(i).copied().unwrap_or(false)
+    }
+
     pub fn group_of(&self, i: usize) -> &str {
         match self.group_idx.get(i).copied().unwrap_or(0) {
             0 => "",

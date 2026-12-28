@@ -1,0 +1,20 @@
+[package]
+name = "register-rust-tsf"
+version = "0.1.0"
+edition = "2021"
+description = "五笔98纯 Rust TSF 注册器（替代 C++ WeaselSetup.exe，不依赖任何 C++ 前端）"
+
+[[bin]]
+name = "register_rust_tsf"
+path = "src/main.rs"
+
+[dependencies]
+weasel_core = { path = "../weasel_core" }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_Security",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_TextServices",
+] }

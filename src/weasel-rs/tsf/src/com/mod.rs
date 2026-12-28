@@ -56,16 +56,64 @@ pub(crate) const AI_POLL_STOP_MS: u64 = 3_000;
 
 /// fix62：当前 Unix 毫秒（与 `now_ms()` 同源）。
 fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    // fix79：统一走 weasel_core::util::now_ms。
+    weasel_core::util::now_ms()
+}
+
+/// fix78（借鉴 msime-windows cebfccb9「不打字时后台不再被定时叫醒」）：
+/// AI 轮询线程的**空闲唤醒开关**。原来空闲分支用 `0..4` 个 200ms 小睡轮询
+/// LAST_INPUT_MS / AI_ACTIVE_SESSION，不打字时线程仍每 200ms 醒一次（4~8 次/秒）。
+/// 现在改成：空闲时 `WaitForSingleObject(h, 1500ms)` 阻塞等待，`note_input()`
+/// 或会话号写入时 `SetEvent` 立刻唤醒 → 打字时恢复 200ms，空闲时 1500ms 一醒
+/// （≈0.7 次/秒），且「有真实输入后」的响应延迟不变（SetEvent 即时唤醒）。
+#[cfg(windows)]
+static AI_POLL_WAKE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn ai_poll_wake() -> Option<windows::Win32::Foundation::HANDLE> {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::CreateEventW;
+    // 存 usize 再还原（HANDLE 是裸指针，OnceLock<HANDLE> 不满足 Sync/Send）。
+    let v = AI_POLL_WAKE.get_or_init(|| {
+        let h = unsafe { CreateEventW(None, false, false, None) }
+            .unwrap_or(HANDLE(std::ptr::null_mut()));
+        h.0 as usize
+    });
+    if *v == 0 { None } else { Some(HANDLE(*v as *mut core::ffi::c_void)) }
+}
+
+/// fix78：立刻唤醒空闲中的 AI 轮询线程（note_input / 会话号写入时调用）。
+/// 事件是自动复位（bManualReset=false），不存在「手动 ResetEvent 漏清」的问题。
+#[cfg(windows)]
+pub(crate) fn ai_poll_notify() {
+    if let Some(h) = ai_poll_wake() {
+        unsafe { windows::Win32::System::Threading::SetEvent(h).ok(); }
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn ai_poll_notify() {}
+
+/// fix78：空闲分支的阻塞等待（可被 ai_poll_notify 唤醒）。没有事件时退回小睡。
+#[cfg(windows)]
+fn ai_poll_idle_wait(ms: u32) {
+    if let Some(h) = ai_poll_wake() {
+        unsafe { windows::Win32::System::Threading::WaitForSingleObject(h, ms); }
+    } else {
+        std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+    }
+}
+
+#[cfg(not(windows))]
+fn ai_poll_idle_wait(ms: u32) {
+    std::thread::sleep(std::time::Duration::from_millis(ms as u64));
 }
 
 /// fix62：记录一次「用户真实输入/组合变化」（按键、提交、方案切换等）。
 /// 只由外部事件调用，AI 轮询线程不调用。
 pub(crate) fn note_input() {
     LAST_INPUT_MS.store(now_unix_ms(), Ordering::Relaxed);
+    ai_poll_notify();
 }
 
 /// fix62：是否还在「有真实输入」的窗口内（3 秒）。供轮询线程与候选窗共用。
@@ -335,7 +383,7 @@ pub(crate) fn toggle_split_once(svc: &TextService_Impl) -> (bool, bool) {
     let now = std::time::Instant::now();
     let last = svc.split_last_toggle.get();
     if last.map(|t| now.duration_since(t).as_millis() <= 200).unwrap_or(false) {
-        return (false, crate::candidate_window::split_on());
+        return (false, crate::candidate_window::split_active());
     }
     svc.split_last_toggle.set(Some(now));
     let on = crate::candidate_window::toggle_split();
@@ -1239,18 +1287,16 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                 // 失败就丢弃连接，下一拍（200ms）重连。
                 let mut client: Option<crate::client::Client> = None;
                 loop {
-                    // fix31：空会话退避。原来 AI_ACTIVE_SESSION 只设不清，组合结束后
-                    // 仍 5 次/秒心跳（每次 1 次管道往返 + 服务端 2 次引擎 context 快照）。
-                    // 现在无活跃会话时每 1s 轻量观察一次，有会话再回到 200ms。
-                    std::thread::sleep(std::time::Duration::from_millis(200));
                     // fix37：隐私输入框不请求 AI 补全（清掉已显示的 AI 行）。
                     if crate::com::secure::is_private_now() {
                         crate::candidate_window::set_ai_latest(Vec::new());
+                        ai_poll_idle_wait(200);
                         continue;
                     }
-                    // fix59：英文态不轮询 AI（切英文后候选窗已清空、也不该再拉下一句）。
+                    // fix59：英文态不轮询 AI（切英文后候选窗已清空、也不该拉下一句）。
                     if ASCII_NOW.load(Ordering::Relaxed) {
                         crate::candidate_window::set_ai_latest(Vec::new());
+                        ai_poll_idle_wait(200);
                         continue;
                     }
                     // fix62（用户 2026-12-26）：「没有输入一直自己联想下去，输入框一直自己在闪动内容」。
@@ -1265,25 +1311,18 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
                         || now_unix_ms().saturating_sub(last_input) > AI_POLL_STOP_MS
                     {
                         crate::candidate_window::set_ai_latest(Vec::new());
-                        for _ in 0..4 {
-                            std::thread::sleep(std::time::Duration::from_millis(200));
-                            let li = LAST_INPUT_MS.load(Ordering::Relaxed);
-                            if li != 0 && now_unix_ms().saturating_sub(li) <= AI_POLL_STOP_MS {
-                                break;
-                            }
-                        }
+                        // fix78：空闲等通知（note_input→SetEvent 立刻唤醒），不再 4×200ms 轮询。
+                        ai_poll_idle_wait(1500);
                         continue;
                     }
                     let sid = AI_ACTIVE_SESSION.load(Ordering::Relaxed);
                     if sid == 0 {
-                        for _ in 0..4 {
-                            std::thread::sleep(std::time::Duration::from_millis(200));
-                            if AI_ACTIVE_SESSION.load(Ordering::Relaxed) != 0 {
-                                break;
-                            }
-                        }
+                        // fix78：无会话同样等通知（会话号写入时 ai_poll_notify）。
+                        ai_poll_idle_wait(1500);
                         continue;
                     }
+                    // fix78：有会话按 200ms 节拍轮询（事件可提前唤醒，不延迟）。
+                    ai_poll_idle_wait(200);
                     if client.is_none() {
                         if let Ok(c) = crate::client::Client::connect() {
                             client = Some(c);
@@ -1371,6 +1410,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         if let Some(mut c) = self.client.borrow_mut().take() {
             if c.session_id != 0 && AI_ACTIVE_SESSION.load(Ordering::Relaxed) == c.session_id {
                 AI_ACTIVE_SESSION.store(0, Ordering::Relaxed);
+                ai_poll_notify();
             }
             c.end_session();
         }
@@ -1394,6 +1434,61 @@ thread_local! {
     /// 光标坐标缓存：一次组合内复用，避免每键都开同步 EditSession。
     /// `None` = 无缓存（下次出候选时查）。
     static CARET_CACHE: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
+
+    /// fix68：候选首显延迟状态机（weasel.yaml `style/candidate_delay`，默认 0）。
+    static SHOW_DELAY: std::cell::RefCell<crate::frame_policy::CandidateDelay> =
+        const { std::cell::RefCell::new(crate::frame_policy::CandidateDelay::new(0)) };
+    /// fix68：真实按键序号（保证相同预览文本也能重新计时）。
+    static KEY_SEQ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// fix70：组字中 + 当前编码长度（供长按字母 auto-repeat 限流）。
+    static COMPOSING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CODE_LEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// fix68：按键响应后的候选首显闸门。返回 true 才允许调用 show_with_selection。
+fn candidate_delay_gate(now_ms: u64, has_cands: bool) -> bool {
+    SHOW_DELAY.with(|cell| {
+        let mut g = match cell.try_borrow_mut() {
+            Ok(g) => g,
+            Err(_) => return true, // 重入时放行，绝不卡住输入
+        };
+        g.set_delay_ms(crate::style::load().candidate_delay_ms);
+        let seq = KEY_SEQ.with(|s| {
+            let v = s.get().wrapping_add(1);
+            s.set(v);
+            v
+        });
+        g.note_key(seq, now_ms);
+        g.allow_show(now_ms, has_cands)
+    })
+}
+
+/// fix68：上屏 / 取消 / 隐藏候选时复位首显延迟。
+fn candidate_delay_cancel() {
+    SHOW_DELAY.with(|cell| {
+        if let Ok(mut g) = cell.try_borrow_mut() {
+            g.cancel();
+        }
+    });
+}
+
+/// fix70：长按字母 auto-repeat 限流（借鉴 `ksqsf/weasel-rs` ebed7cc1）。
+/// 组字中且 4 码槽位剩余 ≤3 时丢弃字母自动重复，给释放与选字留槽位。
+/// `WEASEL_REPEAT_LIMIT=0` 可关闭。
+fn should_skip_auto_repeat(lparam: windows::Win32::Foundation::LPARAM, vk: u32) -> bool {
+    if !crate::frame_policy::is_key_repeat(lparam.0) {
+        return false;
+    }
+    if std::env::var("WEASEL_REPEAT_LIMIT")
+        .map(|v| v == "0" || v.eq_ignore_ascii_case("false"))
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    let is_letter = (0x41..=0x5A).contains(&vk);
+    let composing = COMPOSING.with(|c| c.get());
+    let code_len = CODE_LEN.with(|c| c.get());
+    crate::frame_policy::should_drop_letter_repeat(true, composing, code_len, 4, 3, is_letter)
 }
 
 /// 服务端不在时尝试拉起（对应 C++ `WeaselTSF.cpp:340`）。
@@ -2129,10 +2224,7 @@ fn is_injected_key() -> bool {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    weasel_core::util::now_ms()
 }
 
 /// 当前这枚 VK_LEFT 是不是我们刚发出的补位假键（800ms 窗口内都算）。
@@ -2287,6 +2379,8 @@ fn apply_response(
         if let Some(c) = svc.client.borrow().as_ref() {
             if c.session_id != 0 {
                 AI_ACTIVE_SESSION.store(c.session_id, Ordering::Relaxed);
+                // fix78：有新会话 → 立即唤醒空闲中的 AI 轮询线程。
+                ai_poll_notify();
             }
         }
         // fix62：真实按键响应 → 刷新「最后一次用户输入」时刻，轮询线程据此停摆。
@@ -2371,6 +2465,14 @@ fn apply_response(
         .lines()
         .find_map(|l| l.strip_prefix("ctx.preedit="))
         .unwrap_or("");
+    // fix70：记录组字态与编码长度（长按键 auto-repeat 限流用）。
+    // 只数 ASCII 字母/数字，排除 `〔以形查音〕` 等中文提示与光标字段。
+    let code_len = preedit
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .count();
+    COMPOSING.with(|c| c.set(!cands.is_empty() || code_len > 0));
+    CODE_LEN.with(|c| c.set(code_len));
     // z 拼音反查：把查询串（去掉〔…〕提示和前缀 z）记下来，球内中间行显示拼音
     {
         let mut q = preedit;
@@ -2419,6 +2521,8 @@ fn apply_response(
     // 光标位置用系统插入符（C++ `Composition.cpp:194` 的兜底方案），
     // 比 GetTextExt 简单：不用 EditSession，同步就能拿。
     if cands.is_empty() {
+        // fix68：上屏/取消/空候选 → 复位首显延迟状态机。
+        candidate_delay_cancel();
         // fix37：候选清空 → 结束宿主 UIElement 候选列表。
         crate::com::uielement::clear();
         // 组合结束 → 作废坐标缓存，下次出候选时重新查。
@@ -2687,16 +2791,20 @@ fn apply_response(
                 false,
             );
         }
+        // fix68：候选首显延迟（weasel.yaml `style/candidate_delay`，默认 0 = 旧行为）。
+        // 首显前连续按键重新计时；首显后同一会话所有帧即时放行。
+        let delay_ok = candidate_delay_gate(now_unix_ms(), true);
         // fix37：先把候选交给宿主 UIElement 候选列表。UILess 宿主（全屏游戏等）
         // 在 BeginUIElement 返回 pbShow=FALSE 或随后 Show(FALSE) → 隐藏外置候选窗，
         // 由宿主自己从 ITfCandidateListUIElement 读候选绘制；其余宿主照常显示外置窗。
-        let show_external = match svc.thread_mgr.borrow().as_ref() {
-            Some(mgr) => {
-                let texts: Vec<String> = cands.iter().map(|c| c.text.clone()).collect();
-                crate::com::uielement::publish(mgr, pic, &texts, highlighted)
-            }
-            None => true,
-        };
+        let show_external = delay_ok
+            && match svc.thread_mgr.borrow().as_ref() {
+                Some(mgr) => {
+                    let texts: Vec<String> = cands.iter().map(|c| c.text.clone()).collect();
+                    crate::com::uielement::publish(mgr, pic, &texts, highlighted)
+                }
+                None => true,
+            };
         if !show_external {
             if let Some(w) = svc.candidate_window.borrow().as_ref() {
                 w.hide();
@@ -2998,10 +3106,11 @@ fn dispatch_key(
         // fix34/35：圆点更新在真实输入路径 apply_response()（dispatch_key 无调用者）；
         // fix35 默认常驻（Always），无候选时也刷新三色，候选窗隐藏不再收起圆点。
         if cands.is_empty() {
+            candidate_delay_cancel();
             if let Some(w) = svc.candidate_window.borrow().as_ref() {
                 w.hide();
             }
-        } else {
+        } else if candidate_delay_gate(now_unix_ms(), true) {
             let mut pt = windows::Win32::Foundation::POINT { x: 100, y: 100 };
             unsafe {
                 let mut caret = windows::Win32::Foundation::POINT { x: 0, y: 0 };
@@ -3206,6 +3315,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
         }
         let _tsf_mark = TsfMark;
+        // fix70：长按字母 auto-repeat 限流（组字且剩余槽位 ≤3 时吞掉重复键）。
+        if should_skip_auto_repeat(_lparam, (wparam.0 as u32) & 0xFF) {
+            return Ok(true.into());
+        }
         // fix37：自己注入的假键（带 dwExtraInfo 标记）直接放行给宿主，并清掉待处理标记。
         if is_injected_key() {
             let vk = (wparam.0 as u32) & 0xFF;
@@ -3492,6 +3605,10 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
         wparam: windows::Win32::Foundation::WPARAM,
         _lparam: windows::Win32::Foundation::LPARAM,
     ) -> windows::core::Result<windows::core::BOOL> {
+        // fix70：长按字母 auto-repeat 限流（与 OnTestKeyDown 一致）。
+        if should_skip_auto_repeat(_lparam, (wparam.0 as u32) & 0xFF) {
+            return Ok(true.into());
+        }
         // fix37：自己注入的假键（带 dwExtraInfo 标记）直接放行给宿主。
         if is_injected_key() {
             let vk = (wparam.0 as u32) & 0xFF;
@@ -3839,157 +3956,7 @@ impl IClassFactory_Impl for ClassFactory_Impl {
 
 // ------------------------------------------------------------ DLL 导出
 
-/// **路线 2：按宿主进程分流**（2026-11-27 用户定案）。
-///
-/// 背景（已实测确认）：
-/// * Rust 前端在 Chromium 系（WorkBuddy / VSCode / Chrome / Edge）能上屏，
-///   而且只有它画得出球面候选窗。
-/// * 在 EmEditor / 微信这类自带文本引擎的宿主里，TSF 全部返回成功、
-///   读回一致=true，但屏幕就是不出字 —— Rust 侧缺 `ITfTextEditSink` /
-///   `ITextStoreACP` 的文档锁时序，这不是补几个 API 能解决的。
-/// * C++ 前端（`weaselx64.dll`）在这些宿主里确定可上屏。
-///
-/// 所以在 `DllGetClassObject` 这一层分流：**只有白名单里的 Chromium 系
-/// 用本 DLL 的 Rust 实现，其余一律转发给同目录的 C++ 前端**。
-/// 转发的是整个 ClassFactory，宿主后续的 Activate / OnKeyDown /
-/// 组合与上屏全部在 C++ 里跑，不存在两套实现混用。
-///
-/// 为什么不用「跨 DLL 调 WeaselQuickInsert 导出」：那条路之前试过，
-/// 只在提交那一步借用 C++，TSF 其余部分仍是 Rust，宿主照样不认；
-/// 而且跨实现传递 ITfContext 容易踩文本存储所有权的坑。
-fn delegate_to_cpp() -> bool {
-    use std::sync::OnceLock;
-    static CACHE: OnceLock<bool> = OnceLock::new();
-    *CACHE.get_or_init(|| {
-        let name = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
-            .unwrap_or_default();
-        // **2026-11-27 12:10：白名单翻成黑名单 —— 默认所有宿主都用 Rust。**
-        //
-        // 依据（都是实测日志，不是推断）：
-        // * EmEditor（原生 Win32 宿主）在修正 `RequestEditSession` 的第一个参数后，
-        //   由 Rust 独立上屏成功：`上屏路径: Rust(DirectInsert) 会话已接受`，
-        //   文档里确实落字；在此之前它一直被判「有候选没字」。
-        // * 微信早在 07:50 就移回 Rust（v154 补上了
-        //   `InsertTextAtSelection(NO_DEFAULT_COMPOSITION) + StartComposition + EndComposition`），
-        //   用户实测能上屏。
-        // * Chromium 系 / 记事本一直是 Rust。
-        //
-        // 所以现在只保留一个**空的黑名单**：某个宿主确认出问题时，把它的进程名
-        // （小写、不带 .exe）加进 `FORCE_CPP` 就退回 C++，不必改动别处。
-        const FORCE_CPP: &[&str] = &[
-            // 2026-11-27 13:23 用户「不用退回」→ 微信继续走 Rust，改在键处理里修。
-        ];
-        let force_cpp = FORCE_CPP.contains(&name.as_str());
-        // **2026-11-27 14:26：单 DLL 模式下 C++ 前端可能没装。**
-        // 以前照转不误 → LoadLibrary 失败 → 宿主拿不到输入法，表现为「完全没反应」。
-        // 现在先看文件在不在；不在就直接用 Rust（宁可少一点兼容性，也不能没反应）。
-        if force_cpp {
-            use std::os::windows::ffi::OsStrExt;
-            let mut buf = [0u16; 1024];
-            let n = unsafe {
-                windows::Win32::System::LibraryLoader::GetModuleFileNameW(
-                    Some(windows::Win32::Foundation::HMODULE(
-                        DLL_MODULE.load(Ordering::SeqCst),
-                    )),
-                    &mut buf,
-                )
-            } as usize;
-            let mut p = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n.max(1)]));
-            p.pop();
-            p.push(if cfg!(target_pointer_width = "64") {
-                "weaselx64.dll"
-            } else {
-                "weasel.dll"
-            });
-            let _ = p.as_os_str().encode_wide();
-            if !p.exists() {
-                crate::com::log_event(&format!(
-                    "前端分流: 黑名单命中但 C++ 前端未安装（{}）→ 仍用 Rust",
-                    p.display()
-                ));
-                return false;
-            }
-        }
-        // **32 位：默认仍转发 C++，但可以用环境变量放开做实测**（2026-11-27 13:50）。
-        //
-        // 现状：`packaging/weasel_rs32.dll` 是 07:24 的旧壳，而 32 位进程按下面的
-        // cfg 一律转发给 C++，所以现在**没有任何 32 位宿主真的跑过 Rust**。
-        // i686 目标是能编的（已实测通过），缺的只是实机验证。
-        // 因此加开关：设 `WEASEL_RS_32=1` 后 32 位也走 Rust，方便在 32 位程序里验；
-        // 验通了就把这里的默认值改成「不转发」，再考虑彻底删掉 C++ 前端。
-        let _is32 = cfg!(target_pointer_width = "32");
-        // 32 位那份 `weasel_rs32.dll` 还是 07:24 的构建（**没有** client id 修正），
-        // 先保持转发，免得 32 位宿主出现「有候选没字」。等它重编后再一起放开。
-        // **2026-11-27 14:10：32 位强制转发已删除。**
-        // 实测依据：自建 32 位宿主（EDIT 窗口）设 WEASEL_RS_32=1 跑通，
-        // EDIT 里确实落了「中国」，日志 `前端分流: _tmp_host32 -> Rust` +
-        // `上屏路径: Rust(组合态) 会话已接受`。
-        // 至此 CPU 位数不再是分流依据，只有黑名单能退回 C++。
-        let delegate = force_cpp;
-        crate::com::log_event(&format!(
-            "前端分流: {} -> {}",
-            name,
-            if delegate { "C++（黑名单/32 位）" } else { "Rust（默认）" }
-        ));
-        delegate
-    })
-}
-
-/// 加载同目录的 C++ 前端，把 `DllGetClassObject` 原样转发过去。
-///
-/// 返回 `None` 表示转发失败（C++ DLL 不在 / 导出缺失），调用方应回落到
-/// Rust 自己的实现 —— 宁可少一个球面，也不能让输入法整个不工作。
-unsafe fn forward_to_cpp(
-    rclsid: *const GUID,
-    riid: *const GUID,
-    ppv: *mut *mut c_void,
-) -> Option<HRESULT> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::s;
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-
-    // 自身路径 → 同目录的 C++ 前端（安装目录里两者并排）。
-    let mut buf = [0u16; 1024];
-    let n = GetModuleFileNameW(
-        Some(HMODULE(DLL_MODULE.load(Ordering::SeqCst))),
-        &mut buf,
-    ) as usize;
-    if n == 0 {
-        return None;
-    }
-    let mut path = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n]));
-    path.pop();
-    // 32 位进程要转发给 32 位的 weasel.dll，不能给 64 位的。
-    #[cfg(target_pointer_width = "64")]
-    path.push("weaselx64.dll");
-    #[cfg(target_pointer_width = "32")]
-    path.push("weasel.dll");
-
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let module = match LoadLibraryW(PCWSTR(wide.as_ptr())) {
-        Ok(h) => h,
-        Err(e) => {
-            logf!("前端分流: 加载 C++ 失败 {} {e}", path.display());
-            return None;
-        }
-    };
-    let Some(proc) = GetProcAddress(module, s!("DllGetClassObject")) else {
-        crate::com::log_event("前端分流: C++ 缺 DllGetClassObject 导出");
-        return None;
-    };
-    let f: extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT =
-        std::mem::transmute(proc);
-    let hr = f(rclsid, riid, ppv);
-    crate::com::log_event(&format!(
-        "前端分流: 已转发到 C++ {} hr=0x{:08X}",
-        path.display(),
-        hr.0 as u32
-    ));
-    Some(hr)
-}
+// 2026-12-28 fix77：C++ 转发兜底整段移除（用户定案「直接全部切换为 Rust，不再保留 C 兜底」）。
 
 #[no_mangle]
 pub extern "system" fn DllGetClassObject(
@@ -4004,12 +3971,6 @@ pub extern "system" fn DllGetClassObject(
     if unsafe { *rclsid } != CLSID_WEASEL_RS {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
-    // 原生宿主：整个 TIP 交给 C++ 前端。失败才回落 Rust。
-    if delegate_to_cpp() {
-        if let Some(hr) = unsafe { forward_to_cpp(rclsid, riid, ppv) } {
-            return hr;
-        }
-    }
     let factory: IClassFactory = ClassFactory.into();
     unsafe { factory.query(riid, ppv) }
 }
@@ -4019,11 +3980,6 @@ pub extern "system" fn DllGetClassObject(
 #[no_mangle]
 pub extern "system" fn DllCanUnloadNow() -> HRESULT {
     crate::guarded!("DllCanUnloadNow", S_FALSE, {
-    // 转发模式下本 DLL 只是个门房：C++ 那边的 ClassFactory 还活着，
-    // 这里一旦被卸载，后续同进程再 CoCreate 就没门房了。稳一点，不卸。
-    if delegate_to_cpp() {
-        return S_FALSE;
-    }
     if DLL_REFERENCES.load(Ordering::SeqCst) == 0 {
         S_OK
     } else {
@@ -4091,9 +4047,8 @@ extern "system" {
 
 const KEY_WRITE: u32 = 0x20006;
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 fn module_path() -> Option<String> {
     let module = windows::Win32::Foundation::HMODULE(DLL_MODULE.load(Ordering::SeqCst));
@@ -4285,6 +4240,23 @@ pub extern "system" fn DllUnregisterServer() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// fix78：空闲唤醒事件存在且可重复通知（自动复位事件，SetEvent 不报错）。
+    #[test]
+    fn fix78_ai_poll_wake_event_is_usable() {
+        ai_poll_notify();
+        ai_poll_idle_wait(1);
+        assert!(ai_poll_wake().is_some(), "唤醒事件应已创建");
+    }
+
+    /// fix78：note_input 仍要刷新最后一次输入时刻（fix62 的停摆判据依赖它）。
+    #[test]
+    fn fix78_note_input_refreshes_last_input() {
+        note_input();
+        let li = LAST_INPUT_MS.load(Ordering::Relaxed);
+        assert!(li != 0, "note_input 必须写入 LAST_INPUT_MS");
+        assert!(ai_poll_fresh(), "刚输入应在 3 秒窗口内");
+    }
 
     /// 2026-12-07 简繁热键收敛为唯一 Ctrl+Shift+P。
     /// 原 F(0x46)/4(0x34) 与「Ctrl+Shift+数字删候选」抢键，已从 schema 和前端删除；

@@ -1058,86 +1058,7 @@ pub fn request_insert_async_plan(
     }
 }
 
-/// **借用 C++ 的上屏实现**（2026-11-26，B 方案）。
-///
-/// Rust 侧在 EmEditor 这类原生宿主里怎么调都写不进去（`读回=""`），
-/// 而同一进程里的 C++ `weaselx64.dll` 从没出过问题。
-/// 两个 DLL 共处一进程，`ITfContext*` 可以安全互传 ——
-/// 所以这里直接 `LoadLibrary` 拿 C++ 导出的 `WeaselQuickInsert` 来写。
-fn try_cpp_insert(context: &ITfContext, text: &str) -> bool {
-    use windows::core::PCWSTR;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-
-    // 先找同目录（装包后两个 DLL 都在安装目录），再找探针期路径。
-    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("weaselx64.dll"));
-        }
-    }
-    // 2026-12-01 A-7：动态探测安装目录（原写死 1.0.0）
-    if let Some(dir) = crate::paths::install_dir() {
-        candidates.push(dir.join("weaselx64.dll"));
-    }
-    // 探针目录本身（开发期）
-    candidates.push(std::path::PathBuf::from(
-        r"C:\Users\daomao\WorkBuddy\2026-11-16-07-10-56\src\weasel\output\weaselx64.dll",
-    ));
-
-    let text_wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let tid = client_id();
-
-    // **诊断**（2026-11-26）：EmEditor 里 TSF 层全成功但屏幕不显示，
-    // 需要确认 C++ 兜底到底有没有被执行。之前这条路静默 return false，
-    // 日志里什么都看不到，无法判断是「没找到 DLL」还是「调用失败」。
-    crate::com::log_event(&format!(
-        "C++ 兜底: 候选路径 {} 个",
-        candidates.len()
-    ));
-
-    for p in candidates {
-        if !p.exists() {
-            crate::com::log_event(&format!("C++ 兜底: 跳过（不存在） {}", p.display()));
-            continue;
-        }
-        let wide: Vec<u16> = p.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
-        unsafe {
-            let h = match LoadLibraryW(PCWSTR(wide.as_ptr())) {
-                Ok(h) => h,
-                Err(e) => {
-                    crate::com::log_event(&format!(
-                        "C++ 兜底: LoadLibrary 失败 {} ({e})",
-                        p.display()
-                    ));
-                    continue;
-                }
-            };
-            let Some(f) = GetProcAddress(h, windows::core::s!("WeaselQuickInsert")) else {
-                crate::com::log_event(&format!(
-                    "C++ 兜底: 找不到 WeaselQuickInsert 导出 {}",
-                    p.display()
-                ));
-                continue;
-            };
-            let func: extern "system" fn(*mut core::ffi::c_void, PCWSTR, u32) -> i32 =
-                std::mem::transmute(f);
-            let ok = func(
-                windows::core::Interface::as_raw(context),
-                PCWSTR(text_wide.as_ptr()),
-                tid,
-            );
-            crate::com::log_event(&format!(
-                "C++ 上屏: {} -> {}",
-                p.display(),
-                if ok != 0 { "成功" } else { "失败" }
-            ));
-            if ok != 0 {
-                return true;
-            }
-        }
-    }
-    false
-}
+// 2026-12-28 fix77：C++ 上屏兜底整段移除（用户定案「直接全部切换为 Rust，不再保留 C 兜底」）。
 
 /// 宿主是否采用「直接插入」而不是「组合态提交」。
 ///
@@ -1377,7 +1298,7 @@ pub fn request_insert(
             return true;
         }
         crate::com::log_event(&format!("上屏路径: Rust(DirectInsert) 被拒 {r:?}"));
-        return cpp_last_resort(context, text);
+        return false;
     }
 
     // ---- 2) Chromium 系 / 记事本：Rust 组合态 ----
@@ -1395,22 +1316,6 @@ pub fn request_insert(
         return true;
     }
     crate::com::log_event(&format!("上屏路径: Rust(组合态) 被拒 {r:?}"));
-    cpp_last_resort(context, text)
-}
-
-/// 最后手段：借同进程 C++ 前端写文档。
-///
-/// 只在 **Rust 的编辑会话被宿主拒绝**时才走到这里 —— 不是首选路径。
-/// 想验证「纯 Rust 到底行不行」，设环境变量 `WEASEL_RS_NO_CPP_INSERT=1` 关掉它。
-fn cpp_last_resort(context: &ITfContext, text: &str) -> bool {
-    if std::env::var_os("WEASEL_RS_NO_CPP_INSERT").is_some() {
-        crate::com::log_event("上屏路径: C++ 兜底已禁用（WEASEL_RS_NO_CPP_INSERT）");
-        return false;
-    }
-    if try_cpp_insert(context, text) {
-        crate::com::log_event("上屏路径: C++ 兜底成功（Rust 会话被拒后的最后手段）");
-        return true;
-    }
     false
 }
 

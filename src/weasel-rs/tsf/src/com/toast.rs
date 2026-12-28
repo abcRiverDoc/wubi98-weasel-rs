@@ -74,13 +74,10 @@ pub fn schema_toast_text(id: &str) -> String {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    weasel_core::util::now_ms()
 }
 
-fn dpi_scale() -> f32 {
+pub(crate) fn dpi_scale() -> f32 {
     #[link(name = "user32")]
     extern "system" {
         fn GetDpiForSystem() -> u32;
@@ -102,9 +99,8 @@ thread_local! {
     static STATE: RefCell<Option<ToastState>> = const { RefCell::new(None) };
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
+// fix79：wide 统一走 weasel_core::util。
+use weasel_core::util::wide;
 
 /// 在 2× 画布上量文字宽高（像素，已含 2×）。
 fn measure_text(text: &str, font_px: i32) -> (i32, i32) {

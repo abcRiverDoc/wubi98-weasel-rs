@@ -76,10 +76,16 @@ fn candidate_paths() -> Vec<PathBuf> {
         out.push(root.join("dict/wb_spelling/wb_spelling.dict.yaml"));
         out.push(root.join("wb_spelling.dict.yaml"));
     }
-    // 开发态：出包打包输入
-    out.push(PathBuf::from(
-        "./packaging/dict/wb_spelling/wb_spelling.dict.yaml",
-    ));
+    // fix90（2026-12-28）：去掉硬编码开发路径 `./...` ——
+    // 装到别的电脑上不存在 E 盘，会白找一次。
+    // 改为「可执行文件同目录」下的标准相对位置（安装包把字根表铺到
+    // %APPDATA%\Rime\dict\wb_spelling\，也可从安装目录 data\ 兜底）。
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join("data/dict/wb_spelling/wb_spelling.dict.yaml"));
+            out.push(dir.join("wb_spelling.dict.yaml"));
+        }
+    }
     out
 }
 
@@ -167,6 +173,23 @@ pub fn build_split_analysis(word: &str) -> String {
 /// * 四字以上 = 第1/2/3/末字 首码
 ///
 /// 任一字不在字根表（取不到全码）→ 返回 `None`。单字（长度 1）返回其全码。
+/// 整词拼音（与 z 键反查同源）：逐字取**带调**读音，`'` 标音节边界。
+/// 如「可能」→ `kě'néng`。任一字的读音缺失则返回空串。
+/// 取每个字 `pinyin` 字段的分隔第一项（多音字取首音，与 zhuyin::phrase_pinyin 一致）。
+pub fn phrase_pinyin(word: &str) -> String {
+    let t = table();
+    let mut parts: Vec<String> = Vec::new();
+    for ch in word.chars() {
+        let Some(s) = t.get(&ch) else { return String::new() };
+        let first = s.pinyin.split('_').next().unwrap_or("").trim();
+        if first.is_empty() {
+            return String::new();
+        }
+        parts.push(first.to_string());
+    }
+    parts.join("'")
+}
+
 pub fn phrase_code(word: &str) -> Option<String> {
     let t = table();
     let chars: Vec<char> = word.chars().collect();

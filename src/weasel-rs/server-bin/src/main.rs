@@ -33,6 +33,7 @@ mod command_direct;
 mod ipc;
 mod local_assoc;
 mod respond;
+mod sentence_memory;
 mod session;
 mod tray;
 
@@ -203,7 +204,7 @@ fn candidate_display_slot(keycode: u16) -> Option<usize> {
     }
 }
 
-/// 拉起完整词典反查对话框（WeaselDictQuery.exe）。
+/// 拉起词典反查（优先 Rust dict_query.exe，回退 C++ WeaselDictQuery.exe）。
 ///
 /// 复用旧 C++ 服务端那套已验证的对话框：多词典勾选 / 拖动排序 / 字号 /
 /// 窗口位置记忆 / Freewb 私有库解码 / 字根拆分置顶 / 导入词典。
@@ -215,17 +216,27 @@ fn spawn_dict_query(word: &str) {
         CreateProcessW, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW,
     };
 
-    let exe = std::env::current_exe()
+    // fix85：优先 Rust 版 dict_query.exe，不存在（旧版安装）才回退 C++ WeaselDictQuery.exe。
+    let dir = std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("WeaselDictQuery.exe")))
-        .filter(|p| p.exists());
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let exe = dir
+        .as_ref()
+        .map(|d| d.join("dict_query.exe"))
+        .filter(|p| p.exists())
+        .or_else(|| {
+            dir.as_ref()
+                .map(|d| d.join("WeaselDictQuery.exe"))
+                .filter(|p| p.exists())
+        });
     let Some(exe) = exe else {
-        eprintln!("[RustServer] Ctrl+/ 找不到 WeaselDictQuery.exe");
+        eprintln!("[RustServer] Ctrl+/ 找不到 dict_query.exe");
         return;
     };
     let mut exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    // 命令行：exe "word"；CreateProcessW 要求可写缓冲。
-    let mut cmd: Vec<u16> = format!("\"{}\" \"{}\"", exe.display(), word.replace('"', ""))
+    // fix87：dict_query.exe 现在带 GUI（无参或 --gui 都开窗口）；旧 C++ 版用位置参数。
+    // 统一传 `--gui "word"`（Rust 版认；老 C++ 版会忽略未知参数，行为不变）。
+    let mut cmd: Vec<u16> = format!("\"{}\" --gui \"{}\"", exe.display(), word.replace('"', ""))
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -619,15 +630,51 @@ fn ai_poll_response(s: &mut ServerState, id: u32) -> (u32, String) {
         // fix48 快通道：先同步写入本地零延迟联想行（无 I/O、无模型调用），
         // 用户的候选窗在停键 250ms 后立刻有「联想」行，模型结果到达后自动替换。
         // 注意：set_instant 不消耗请求序号、不置 busy，故不会阻止下面的真实请求。
-        let instant = local_assoc::build_instant_completions(&history, &top, &time_ctx);
-        s.ai.set_instant(id, signature.clone(), instant);
+        // fix74：陈桥式用户语句库优先——曾输入过的整句按已上屏前文给出「后续语句」，
+        // 与固定短语表合并去重后走同一套 AI 补全快通道（数字键上屏 / 稳定器 /
+        // 500ms 节拍 / 英文态与闲置过滤全部自动复用，零新增按键冲突）。
+        // fix75：把「即将上屏的首选候选」并入续写上文，模型与本地联想都明确
+        // 接着它写，而不是把 top[0] 当成普通备选 —— 提高候选与补全适配度。
+        let (ctx_history, ctx_top) =
+            ai_complete::effective_context(&history, &top, !snap.preedit.is_empty());
+        let mut instant = local_assoc::build_instant_completions(&ctx_history, &ctx_top, &time_ctx);
+        let mut merged = s.sentences.build_hints(&ctx_history, &ctx_top, 3);
+        for p in instant.drain(..) {
+            if !merged.contains(&p) {
+                merged.push(p);
+            }
+        }
+        // fix75：首选上屏后结转的续写优先保留，避免「第一个候选上屏后补全又没了」。
+        let carried = s
+            .ai_carry_over
+            .get(&id)
+            .filter(|(sig, _)| sig == &signature)
+            .map(|(_, texts)| texts.clone())
+            .unwrap_or_default();
+        for p in carried {
+            if !merged.contains(&p) {
+                merged.push(p);
+            }
+        }
+        merged.truncate(3);
+        // 记下当前提示对应的完整整句，供 Ctrl+. 取整句 / Ctrl+, 逐字加长。
+        s.sentence_hint = merged
+            .first()
+            .map(|rest| (id, format!("{}{}", ctx_history.trim_end(), rest)));
+        s.sentence_prefix_len = 0;
+        s.ai.set_instant(id, signature.clone(), merged);
         if !s.ai.busy() {
             let scenarios = s.ai.scenarios().to_string();
-            let prompt =
-                ai_complete::build_prompt_with_context(&history, &snap.preedit, &top, &time_ctx, &scenarios);
-            // 传入 history 供解析端裁掉模型复述的重叠前缀（fix23）；
-            // top 供 refine_completions 过滤与候选重复/碎片/时间冲突（fix48）。
-            s.ai.request(id, signature, prompt, history, top);
+            let prompt = ai_complete::build_prompt_with_context(
+                &ctx_history,
+                &snap.preedit,
+                &ctx_top,
+                &time_ctx,
+                &scenarios,
+            );
+            // 传入 ctx_history 供解析端裁掉模型复述的重叠前缀（fix23）；
+            // ctx_top 供 refine_completions 过滤与候选重复/碎片/时间冲突（fix48）。
+            s.ai.request(id, signature, prompt, ctx_history, ctx_top);
         }
     }
     let _ = first;
@@ -762,6 +809,29 @@ fn dispatch(
             // Rust 服务端接管后这些键会原样进 librime → 全部「按了没反应」。
             // 这里按 C++ HandleKey 的口径在进引擎之前认领。
             if (ev.mask & TSF_CONTROL_MASK) != 0 && (ev.mask & TSF_RELEASE_MASK) == 0 {
+                // fix74：陈桥「提示语句」取整句 / 逐字加长，语义对齐陈桥句号键与逗号键，
+                // 但改用 Ctrl 修饰且仅在语句提示行可见时认领 —— 不抢占中文标点与符号上屏，
+                // 无提示时 `Ctrl+.` 仍归引擎的简繁标点开关。
+                if let Some((sid, whole)) = s.sentence_hint.clone() {
+                    if sid == id {
+                        if ev.keycode == 0xBE {
+                            s.sentence_hint = None;
+                            s.sentence_prefix_len = 0;
+                            return (1, respond_now(&mut s, id, Some(&whole)));
+                        }
+                        if ev.keycode == 0xBC {
+                            let n = s.sentence_prefix_len + 1;
+                            if let Some(ch) = whole.chars().nth(n - 1) {
+                                s.sentence_prefix_len = n;
+                                if n >= whole.chars().count() {
+                                    s.sentence_hint = None;
+                                    s.sentence_prefix_len = 0;
+                                }
+                                return (1, respond_now(&mut s, id, Some(&ch.to_string())));
+                            }
+                        }
+                    }
+                }
                 // Ctrl+Shift+M / F4：方案切换（不能依赖引擎 handled，否则永远切不动）
                 if weasel_server_rs::keys::KeyEvent::new(ev.keycode as u32, ev.mask as u32)
                     .is_schema_switch()
@@ -1266,7 +1336,35 @@ fn respond_now(s: &mut ServerState, id: u32, forced: Option<&str>) -> String {
     // 置 None（不上屏），所以这里拿到的都是真实可见文本；AI 候选上屏解析后的
     // 文本同样记入，下一轮即可接着用户刚选的内容续写。句末标点会开启新一轮。
     if let Some(text) = commit_value.as_deref() {
+        let prev_top1 = s.last_top1.get(&id).cloned().unwrap_or_default();
+        let prev_ai = s.last_ai_texts.get(&id).cloned().unwrap_or_default();
         s.record_ai_history(id, text);
+        // fix75：上屏的正是刚展示的首选候选时，把与它连续的补全行结转为
+        // 「上屏后语句提示」，不让补全因签名变化而闪没；句末标点不开新一轮。
+        if !prev_top1.is_empty()
+            && text == prev_top1
+            && !prev_ai.is_empty()
+            && !ai_complete::is_sentence_end(text)
+        {
+            let new_hist = s.ai_history_of(id);
+            let carried = ai_complete::carry_over_texts(&prev_ai, &new_hist);
+            if !carried.is_empty() {
+                let sig = ai_complete::build_signature(&new_hist, "", &[]);
+                s.ai.set_instant(id, sig.clone(), carried.clone());
+                s.ai_carry_over.insert(id, (sig, carried));
+            }
+        } else {
+            s.ai_carry_over.remove(&id);
+        }
+        s.last_top1.remove(&id);
+        s.last_ai_texts.remove(&id);
+        // fix74：真实上屏文本自动积累进陈桥式用户语句库（隐私会话不学习）。
+        if !s.is_private(id) {
+            s.sentences.ingest(text);
+            s.sentences.save();
+        }
+        s.sentence_hint = None;
+        s.sentence_prefix_len = 0;
     }
 
     let unsynced = s.sessions.get(&id).map(|x| x.style_unsynced).unwrap_or(false);
@@ -1334,6 +1432,28 @@ mod tests {
         // 空旧集（首次显示）放行。
         let empty: Vec<String> = Vec::new();
         assert!(ai_display_allowed(&empty, &a, 0, 0));
+
+        // fix82（用户：「ai 候选变化太快，还没选中就变化走了」）：
+        // 用户刚按过键（在交互窗口 AI_USER_HOLD_MS 内）→ 不许换批，哪怕已过旧稳定期。
+        use crate::ai_complete::{ai_display_allowed_with_user, AI_USER_HOLD_MS};
+        assert!(
+            !ai_display_allowed_with_user(&a, &b, 5000, 0, 500),
+            "用户 500ms 前刚按键：换批必须暂缓"
+        );
+        assert!(
+            !ai_display_allowed_with_user(&a, &b, 5000, 0, AI_USER_HOLD_MS - 1),
+            "仍在交互窗口内：换批必须暂缓"
+        );
+        assert!(
+            ai_display_allowed_with_user(&a, &b, 5000, 0, AI_USER_HOLD_MS + 1),
+            "过了交互窗口、且过了稳定期：放行"
+        );
+        assert!(
+            !ai_display_allowed_with_user(&a, &b, 0, 0, AI_USER_HOLD_MS + 1),
+            "过了交互窗口但未过最短稳定期：仍暂缓"
+        );
+        // 同批只增在 CAP 到点后、交互窗口内也放行（不阻挡「1→2→3 条」的正常增长）。
+        assert!(ai_display_allowed_with_user(&a, &ab, 0, AI_STABLE_CAP_MS, 100));
     }
 
     /// fix61：符号键判据（标点/空格算，字母数字退格不算）。

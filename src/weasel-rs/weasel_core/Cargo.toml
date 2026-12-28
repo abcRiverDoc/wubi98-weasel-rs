@@ -17,8 +17,22 @@ crate-type = ["cdylib", "rlib"]
 name = "dict_cli"
 path = "src/bin/dict_cli.rs"
 
+[[bin]]
+name = "dict_manager"
+path = "src/bin/dict_manager.rs"
+
+[[bin]]
+name = "make_dict"
+path = "src/bin/make_dict.rs"
+
+[[bin]]
+name = "dict_query"
+path = "src/bin/dict_query.rs"
+
 [dependencies]
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+# fix85：词典反查的字根拆分（build_split_analysis / phrase_code）复用纯逻辑 crate。
+radical-keyboard = { path = "../radical-keyboard" }
 # 本地缓存里已有 0.62.2 全套（离线可用）。
 # 只开需要的 feature：管道 / 文件 / 基础类型。多加 feature 会显著增加编译时间与体积。
 windows = { version = "0.62", features = [
@@ -29,6 +43,9 @@ windows = { version = "0.62", features = [
     "Win32_Security",
     "Win32_System_IO",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_System_LibraryLoader",
+    "Win32_Graphics_Gdi",
 ] }
 
 [profile.release]

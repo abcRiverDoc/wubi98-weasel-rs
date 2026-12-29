@@ -38,7 +38,10 @@ CORE_FILES = {
     # 2026-12-28 fix77（用户定案「直接全部切换为 Rust，不再保留 C 兜底」）：
     # 退役 C++ 前端 weaselx64.dll / weasel.dll 从 CORE_FILES 与 BUILD_CHAINS 整体移除，
     # 它们不再随包安装、不再参与 TSF 注册、不再被 Rust 前端转发调用。
-    "WeaselServer.exe": os.path.join("src", "weasel", "output", "WeaselServer.exe"),
+    # 2026-12-29 fix94（用户定案「只保留 Rust 主线，不再保留回退版本，不用 C++/C 兜底」）：
+    # C++ 整树 src/weasel 已备份移出；WeaselServer.exe 正式产物 = Rust server-bin 的 MSVC 构建。
+    "WeaselServer.exe": os.path.join("src", "weasel-rs", "server-bin", "target",
+                                     "x86_64-pc-windows-msvc", "release", "WeaselServer.exe"),
     # 2026-11-27：**主力前端补进门禁**。此前它不在这份清单里，装了旧 DLL 也查不出来 ——
     # 今天一整天的「改了没反应 / 上屏还是 C」有一半是这个漏洞造成的。
     "weaselx64_rs.dll": os.path.join("src", "weasel-rs", "tsf", "target", "release",
@@ -103,10 +106,9 @@ BUILD_CHAINS = [
     # 「改了没反应」。和 C++ 产物一样卡时间链。
     ("src/weasel-rs/tsf/target/release/weasel_tsf_rs.dll",
      ["src/weasel-rs/tsf/src"], ()),
-    ("src/weasel/output/WeaselServer.exe",
-     ["src/weasel/RimeWithWeasel", "src/weasel/WeaselIPCServer",
-      "src/weasel/WeaselServer", "src/weasel/WeaselUI", "src/weasel/include"],
-     ()),
+    # fix94：C++ WeaselServer 链随 src/weasel 整树移除；服务端产物改盯 Rust server-bin 源码。
+    ("src/weasel-rs/server-bin/target/x86_64-pc-windows-msvc/release/WeaselServer.exe",
+     ["src/weasel-rs/server-bin/src", "src/weasel-rs/server/src"], ()),
     # Rust 核心：`.rs` 源码变了但 DLL 没重编时，服务端会**静默回落到 C++**，
     # 现象是「装了新包、行为没变」。必须和 C++ 产物一样卡时间链。
     # 2026-11-19：切到 MSVC target —— `rusqlite` 的 bundled 特性要编译 sqlite3.c，

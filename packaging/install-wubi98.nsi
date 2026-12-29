@@ -667,13 +667,20 @@ program_files:
   ; 新机若只有旧 98WB-1 会加载错字体 → 字根显示异常。这里把打包的字体同步过去。
   SetOutPath "$APPDATA\Rime\fonts"
   SetOverwrite ifdiff
+  ; fix93（安装包精简）：98WB-1.otf 与 98WB-2.otf 逐字节相同（md5 均 d9e69ab11b6557fad5b2d03d7ba7750f），
+  ; 只装 98WB-2 + 98WB-0；代码里 98WB-1 的候选路径会回落到 98WB-2。
   File "..\src\assets\fonts\98WB-2.otf"
-  File "..\src\assets\fonts\98WB-1.otf"
   File "..\src\assets\fonts\98WB-0.otf"
 
   SetOutPath "$APPDATA\Rime"
   SetOverwrite off
-  File /r "payload\userdir\*.*"
+  ; fix93（安装包精简）：原来 File /r "payload\userdir\*.*" 会把 payload\userdir\dicts（375MB 词典库）
+  ; 再整份复制到 %APPDATA%\Rime\dicts —— 与 $INSTDIR\dicts 完全重复，新机多占 375MB、安装时间翻倍。
+  ; dicts 只保留 $INSTDIR\dicts 一份（上面已装，dict_query 的 resolve_db_path 回落读它）；
+  ; schema/dict 前面已分别装好，这里只补 3 个用户配置文件。
+  File "payload\userdir\dict_query.json"
+  File "payload\userdir\weasel.custom.yaml"
+  File "payload\userdir\command_direct.txt"
   SetOverwrite on
 
   SetOutPath $INSTDIR
@@ -708,7 +715,22 @@ program_files:
   !endif
   SetOutPath "$INSTDIR\\ai"
   SetOverwrite ifdiff
-  File /r "payload\\ai\\runtime\\*.*"
+  ; fix93（安装包精简）：ai/runtime 只打 llama-server 推理链闭包（导入表实测依赖）：
+  ; llama-server.exe → llama-server-impl.dll → llama-common/llama/mtmd/ggml/ggml-base/ggml-vulkan/
+  ; ggml-cpu-*.dll/libomp.dll。去掉从未被调用的 llama-cli / llama-bench / llama-quantize /
+  ; llama-imatrix / llama-perplexity / llama-gguf-split / llama-tts / llama-connect.exe 等 20.4MB 工具。
+  File "payload\\ai\\runtime\\llama-server.exe"
+  File "payload\\ai\\runtime\\llama-server-impl.dll"
+  File "payload\\ai\\runtime\\llama-common.dll"
+  File "payload\\ai\\runtime\\llama.dll"
+  File "payload\\ai\\runtime\\mtmd.dll"
+  File "payload\\ai\\runtime\\ggml.dll"
+  File "payload\\ai\\runtime\\ggml-base.dll"
+  File "payload\\ai\\runtime\\ggml-vulkan.dll"
+  File "payload\\ai\\runtime\\ggml-rpc.dll"
+  File "payload\\ai\\runtime\\ggml-cpu-*.dll"
+  File "payload\\ai\\runtime\\libomp.dll"
+  File "payload\\ai\\runtime\\LICENSE-LLVM-OpenMP"
   !ifdef BUNDLE_MODEL
   File "payload\\ai\\Qwen3.5-9B-Q4_K_M.gguf"
   ; 888-fix16：升级后只保留最新模型，清掉安装目录里旧的 4B

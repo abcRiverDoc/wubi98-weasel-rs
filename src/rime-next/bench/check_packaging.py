@@ -56,31 +56,7 @@ if exists(packed, "output/rime.dll", 1024 * 1024):
     else:
         ok("output/rime.dll == gated DLL (md5 %s)" % a)
 
-# 2. The rebuilt TSF DLL must really carry the tray menu entries.
-tsf = os.path.join(OUT, "weaselx64.dll")
-if exists(tsf, "output/weaselx64.dll", 512 * 1024):
-    blob = open(tsf, "rb").read()
-    # 2026-11-16 修订：托盘菜单以「四个独立 GUI 工具」为准（四合一 damao.exe 方案已撤销）。
-    # 旧断言检查「码表处理工具」，那是 11-12 四合一时期才有的菜单项；继续检查它会
-    # 逼着用 11-12 编译的老 DLL —— 而老 DLL 与 11-16 的 WeaselIPCData.h 序列化字段
-    # 不一致，运行时会直接弹 IPC exception: input stream error，皮肤/候选/拆分全失效。
-    basic = ["輸入法設定", "输入法设定", "用戶詞典管理", "用户词典管理"]
-    missing = [s for s in basic if s.encode("utf-16-le") not in blob]
-    if missing:
-        fail("weaselx64.dll lacks tray-menu strings: %s" % missing)
-    else:
-        ok("weaselx64.dll carries tray menu labels")
-    tools = ["WeaselDictManager.exe", "WeaselDictQuery.exe",
-             "WeaselMakeDict.exe", "WeaselDictExport.exe"]
-    hit = [t for t in tools if t.encode("utf-16-le") in blob]
-    if hit:
-        ok("weaselx64.dll tray launcher = %s" % hit[0])
-    else:
-        print("WARN weaselx64.dll 未引用任何词典工具 exe（托盘菜单可能失效）")
-    # 防呆：出现已撤销的「码表处理工具」= 误用了 11-12 的老 DLL，必然 IPC 崩溃。
-    if "码表处理工具".encode("utf-16-le") in blob:
-        fail("weaselx64.dll 是旧版（含已撤销的「码表处理工具」），"
-             "与当前 WeaselIPCData.h 序列化不兼容，会触发 IPC input stream error")
+# 2. fix94：C++ TSF weaselx64.dll 已退役（不再随包、不再兜底），此段旧检查删除。
 
 # 3. 词典工具：全部 Rust 化（fix81/83/85：dict_manager / make_dict / dict_query）
 if exists(os.path.join(OUT, "dict_query.exe"), "dict_query.exe", 512 * 1024):
@@ -131,10 +107,10 @@ if os.path.isfile(os.path.join(OUT, "install-damao.nsi")):
             fail("data/weasel.custom.yaml still hardcodes fonts (UI settings won't apply)")
         else:
             ok("shared weasel.custom.yaml leaves fonts to user settings")
-    if "SetRegView 64" not in body or "weaselx64.dll" not in body:
-        fail("installer does not force the 64-bit TSF entry")
+    if "SetRegView 64" not in body or "weaselx64_rs.dll" not in body:
+        fail("installer does not force the 64-bit TSF entry (weaselx64_rs.dll)")
     else:
-        ok("installer forces 64-bit TSF (weaselx64.dll)")
+        ok("installer forces 64-bit Rust TSF (weaselx64_rs.dll)")
 
 # 4. Fresh-install default schema must be 标准98五笔 / wubi98_ci.
 cfg = os.path.join(OUT, "data", "default.custom.yaml")
@@ -266,46 +242,10 @@ if exists(pkg_weasel, "data/weasel.yaml"):
     else:
         ok("data/weasel.yaml: fonts + hilited_label_color 0xFFFFC4A0 OK")
 
-# 三份副本：weasel.yaml 必须与打包真源字节一致。
-copies = {
-    "src/weasel/data/weasel.yaml": os.path.join(ROOT_SRC, "weasel", "data", "weasel.yaml"),
-    "overlay/output/data/weasel.yaml": os.path.join(
-        ROOT_SRC, "weasel-qingjian-overlay", "output", "data", "weasel.yaml"),
-}
-if os.path.isfile(pkg_weasel):
-    base_md5 = md5(pkg_weasel)
-    for label, path in copies.items():
-        if not os.path.isfile(path):
-            fail("config copy missing: %s" % label)
-            continue
-        if md5(path) != base_md5:
-            fail("%s differs from packaged data/weasel.yaml (config drift)" % label)
-        else:
-            ok("%s identical to packaged weasel.yaml" % label)
-
-# 三份 default.yaml 的 Shift 必须都是 commit_code。
-default_copies = {
-    "src/weasel/data/default.yaml": os.path.join(ROOT_SRC, "weasel", "data", "default.yaml"),
-    "overlay/output/data/default.yaml": os.path.join(
-        ROOT_SRC, "weasel-qingjian-overlay", "output", "data", "default.yaml"),
-}
-for label, path in default_copies.items():
-    if not os.path.isfile(path):
-        fail("config copy missing: %s" % label)
-        continue
-    dct = _read(path)
-    for k in SHIFT_KEYS:
-        v = _switch_value(dct, k)
-        if v != EXPECTED_SHIFT:
-            fail("%s: %s=%s, expected %s" % (label, k, v, EXPECTED_SHIFT))
-    ok("%s: Shift=commit_code" % label)
-
-# 三份 custom.yaml 不得硬编码字体或配色。
+# fix94：C++ 源码树 src/weasel 与 weasel-qingjian-overlay 已备份移出，
+# 配置唯一真源 = packaging/data（不再有消费副本，上面的字段断言即最终保障）。
 custom_copies = {
     "data/weasel.custom.yaml": os.path.join(OUT, "data", "weasel.custom.yaml"),
-    "src/weasel/data/weasel.custom.yaml": os.path.join(ROOT_SRC, "weasel", "data", "weasel.custom.yaml"),
-    "overlay/output/data/weasel.custom.yaml": os.path.join(
-        ROOT_SRC, "weasel-qingjian-overlay", "output", "data", "weasel.custom.yaml"),
 }
 HARDLOCK = ("style/font_face", "style/font_point", "style/comment_font",
             "style/label_font", "style/color_scheme", "style/lighting")
@@ -328,16 +268,15 @@ for label, path in custom_copies.items():
 # 历史事故：安装器对被占用文件 /nonfatal 静默跳过，装完旧件仍在跑，右键菜单
 # 等新功能全部"装了没效果"。此后建任何新包前必须先过本关。
 CORE_SOURCES = {
-    # 2026-11-27：与 check_core_files.py 同步 —— 指向主链 `output/WeaselServer.exe`。
-    # 原来的 `WeaselServer-Qingjian.exe` 是退役旧链的产物名（11-26 22:01 后未再重编），
-    # 而实机与 packaging 用的都是主链，导致本关恒报 drift 却无实际风险。
-    "WeaselServer.exe": os.path.join(ROOT_SRC, "weasel", "output", "WeaselServer.exe"),
-    "weaselx64.dll": os.path.join(ROOT_SRC, "weasel", "output", "weaselx64.dll"),
-    # 2026-11-27：主力 Rust 前端也纳入四文件门禁（此前漏掉，装了旧 DLL 查不出来）。
+    # fix94：C++ 回退件（weaselx64.dll / weasel.dll）与 C++ 整树已备份移出；
+    # 核心件只认 Rust 主线产物（与 check_core_files.py 的 CORE_FILES 同步）。
+    "WeaselServer.exe": os.path.join(ROOT_SRC, "weasel-rs", "server-bin", "target",
+                                     "x86_64-pc-windows-msvc", "release", "WeaselServer.exe"),
     "weaselx64_rs.dll": os.path.join(ROOT_SRC, "weasel-rs", "tsf", "target", "release",
                                      "weasel_tsf_rs.dll"),
-    "weasel.dll": os.path.join(ROOT_SRC, "weasel", "output", "weasel.dll"),
     "rime.dll": os.path.join(ROOT_SRC, "rime-next", "target", "release", "librime_next.dll"),
+    "weasel_core.dll": os.path.join(ROOT_SRC, "weasel-rs", "weasel_core", "target",
+                                     "x86_64-pc-windows-msvc", "release", "weasel_core.dll"),
 }
 core_snapshot = os.path.join(OUT, "CORE_FILES.md5")
 snap = {}

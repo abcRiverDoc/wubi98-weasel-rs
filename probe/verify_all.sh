@@ -397,7 +397,7 @@ fi
 
 echo
 echo "=============================================================="
-echo " 第 12 关：全项目配置统一（Shift=noop / 字体 / 三份副本一致）"
+echo " 第 12 关：全项目配置统一（Shift=commit_code / 字体 / packaging/data 单真源）"
 echo "=============================================================="
 # 2026-11-16：曾出现三份 default.yaml 的 Shift 取值分叉（commit_code 会把
 # 整串已敲字母在按 Shift 时一次性上屏），三份 weasel.yaml 字体也各说各话。
@@ -415,21 +415,13 @@ if grep -a -qE 'Shift_[LR]: commit_code' packaging/data/default.yaml; then
 else
   bad "packaging/data/default.yaml 的 Shift 不是 commit_code"
 fi
-# 2026-11-28 版本管理借鉴 §5.2：配置单真源 + 漂移门禁。
-# 真源 = packaging/data/；另外两份是消费副本，必须与真源逐字节一致。
-# 11-28 实测曾发现 default.yaml 的 src/weasel/data 副本少了 luna_pinyin/easy_en
-# 两行（11-19 用户要求进选单），但 Shift 断言仍过 —— 说明只查关键字段不够。
+# fix94：C++ 源码树 src/weasel 与 weasel-qingjian-overlay 已备份移出，
+# 配置唯一真源 = packaging/data（不再保留消费副本，这里只做存在性断言防误删）。
 for cfg in default.yaml weasel.yaml; do
-  src="packaging/data/$cfg"
-  drift=0
-  for copy in "src/weasel/data/$cfg" "src/weasel-qingjian-overlay/output/data/$cfg"; do
-    [ -f "$copy" ] || continue
-    cmp -s "$src" "$copy" || drift=1
-  done
-  if [ "$drift" -eq 0 ]; then
-    ok "$cfg: 三份副本与真源逐字节一致（无漂移）"
+  if [ -f "packaging/data/$cfg" ]; then
+    ok "$cfg: 唯一真源 packaging/data 存在（旧副本已清理）"
   else
-    bad "$cfg: 副本与真源漂移（改配置请改 packaging/data 真源并同步）"
+    bad "$cfg: 缺少 packaging/data/$cfg"
   fi
 done
 

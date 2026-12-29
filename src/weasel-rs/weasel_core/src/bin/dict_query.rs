@@ -244,7 +244,7 @@ fn pick_dbs(cfg: &DictQueryCfg) -> Vec<String> {
     } else {
         let mut v = Vec::new();
         if let Some(dir) = std::env::var("APPDATA").ok().map(|d| PathBuf::from(d).join("Rime/dicts")) {
-            if let Ok(rd) = fs::read_dir(&dir) {
+            if let Ok(rd) = std::fs::read_dir(&dir) {
                 for e in rd.flatten() {
                     let p = e.path();
                     if p.extension().map(|x| x.eq_ignore_ascii_case("db")).unwrap_or(false) {
@@ -665,6 +665,7 @@ mod gui {
     const IDC_CLOSE: i32 = 2;
     const IDC_LIST: i32 = 201;
     const IDC_RADICAL: i32 = 217; // 字根面板子窗口（自定义类）
+    const SPLIT_GAP: i32 = 12; // fix93：分栏分缝宽度（也是分隔线拖动热区）
     const IDC_LAB_WORD: i32 = 218; // 「词条：」标签（可被 layout 搬运）
     const IDC_LAB_FONT: i32 = 219; // 「字号：」标签
 
@@ -807,7 +808,9 @@ mod gui {
                 out.push_str("\r\n");
                 if !def.is_empty() {
                     out.push_str("      ");
-                    out.push_str(&def.replace('\n', "\r\n      "));
+                    // fix93：释义里带 \r\n 时先归一再换行，避免出现 \r\r\n 空行
+                    let norm_def = def.replace("\r\n", "\n").replace('\r', "\n");
+                    out.push_str(&norm_def.replace('\n', "\r\n      "));
                     out.push_str("\r\n");
                 }
             }
@@ -817,7 +820,10 @@ mod gui {
         if out.is_empty() {
             out.push_str("没有勾选任何词典。");
         }
-        out
+        // fix93：词典释义里可能夹着 NUL（U+0000，实见「21世纪英汉汉英双向词典」中国条），
+        // SetWindowTextW 按 C 串会在此截断 → 后面所有词典和内容都显示不出来
+        // （用户反馈"有的词典没被查询到"的根因）。这里剔除 NUL。
+        out.replace('\0', "")
     }
 
     // ------------------------------------------------------------ 布局
@@ -904,8 +910,9 @@ mod gui {
                 let _ = ShowWindow(HWND(c.list_hwnd as *mut _), SW_SHOW);
                 let _ = ShowWindow(HWND(c.radical_hwnd as *mut _), SW_SHOW);
                 mv(c.hwnd, IDC_LIST, margin, y, list_w, body_h, false);
-                let res_x = margin + list_w + 8;
-                let res_w = w - 2 * margin - list_w - 8 - radical_w;
+                let res_x = margin + list_w + SPLIT_GAP;
+                // fix93：结果区与字根面板之间也留 8px 分缝（原来紧贴，右侧分隔线没有可抓的位置）
+                let res_w = w - 2 * margin - list_w - SPLIT_GAP - radical_w - SPLIT_GAP;
                 mv(c.hwnd, IDC_RESULT, res_x, y, res_w.max(120), body_h, false);
                 mv(c.hwnd, IDC_RADICAL, w - margin - radical_w, y, radical_w, body_h, false);
             }
@@ -1399,18 +1406,18 @@ mod gui {
         // 背景
         fill_rect(hdc, rc, rgb(0xFF, 0xFF, 0xFF));
 
-        // 键盘
-        let k_gap = 6i32;
-        let avail = w - 24;
-        let mut k_w = (avail - 9 * k_gap) / 10;
-        if k_w > 54 {
-            k_w = 54;
-        }
-        if k_w < 26 {
-            k_w = 26;
-        }
+        // 键盘（fix93：随字根面板宽/高自动放大缩小 —— 原来 clamp 26..54 固定，拖宽面板字根图不跟着变）
+        let k_gap = (w / 90).clamp(4, 10);
+        let avail = (w - 24).max(120);
+        // 横向 10 列限制
+        let kw_h = (avail - 9 * k_gap) / 10;
+        // 纵向：键盘最多占面板高度 42%（下面还要出口诀/拆分）
+        let kw_v = ((h * 42 / 100) - 36 - 2 * k_gap) / 3;
+        let mut k_w = kw_h.min(kw_v.max(20));
+        k_w = k_w.clamp(20, 120);
         let k_h = k_w;
-        let x0 = 12i32;
+        let total_kw = 10 * k_w + 9 * k_gap;
+        let x0 = ((w - total_kw) / 2).max(12);
         let y0 = 36i32;
         let plan = &c.plan;
         let keys = &plan.keys;
@@ -1423,9 +1430,20 @@ mod gui {
 
         draw_text_at(hdc, "这个字根在哪个键", 12, 8, w - 24, 24, rgb(0x5F, 0x5E, 0x5A), DT_LEFT | DT_SINGLELINE);
 
+        // fix93：键帽字号跟键大小走（原来固定 13pt，键放大后字很小）
+        let key_pt = (k_w * 30 / 100).clamp(9, 30);
+        let key_font = make_font_face(key_pt, "Microsoft YaHei", false);
+        let old_key_font = if key_font != 0 {
+            SelectObject(hdc, HGDIOBJ(key_font as *mut _))
+        } else {
+            HGDIOBJ::default()
+        };
+
         let rows: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
         let indents = [0i32, 1, 2];
         let k_step = k_w + k_gap;
+        let rad = (k_w * 14 / 100).clamp(4, 16);
+        let pw = (k_w * 5 / 100).clamp(2, 5);
         for (r, row) in rows.iter().enumerate() {
             let base = x0 + indents[r] * k_step / 2;
             for (ci, kc) in row.chars().enumerate() {
@@ -1440,10 +1458,10 @@ mod gui {
                 let bg = if on { rgb(0xFA, 0xC7, 0x75) } else { rgb(0xFF, 0xFF, 0xFF) };
                 let pen_col = if on { rgb(0x85, 0x4F, 0x0B) } else { rgb(0xD3, 0xD1, 0xC7) };
                 let brush = CreateSolidBrush(windows::Win32::Foundation::COLORREF(bg));
-                let pen = CreatePen(PS_SOLID, if on { 3 } else { 1 }, windows::Win32::Foundation::COLORREF(pen_col));
+                let pen = CreatePen(PS_SOLID, if on { pw } else { 1 }, windows::Win32::Foundation::COLORREF(pen_col));
                 let ob = SelectObject(hdc, HGDIOBJ(brush.0));
                 let op = SelectObject(hdc, HGDIOBJ(pen.0));
-                let _ = RoundRect(hdc, kr.left, kr.top, kr.right, kr.bottom, 8, 8);
+                let _ = RoundRect(hdc, kr.left, kr.top, kr.right, kr.bottom, rad, rad);
                 SelectObject(hdc, ob);
                 SelectObject(hdc, op);
                 let _ = DeleteObject(HGDIOBJ(brush.0));
@@ -1458,6 +1476,11 @@ mod gui {
                     }
                 }
             }
+        }
+        // 恢复正文字体并释放键帽临时字体
+        if key_font != 0 {
+            SelectObject(hdc, old_key_font);
+            let _ = DeleteObject(HGDIOBJ(key_font as *mut _));
         }
 
         // 下方内容区（口诀 + 逐字拆分），可滚动
@@ -1545,6 +1568,11 @@ mod gui {
         if mx < 0 {
             mx = 0;
         }
+        let mut clamped = false;
+        if c.radical_scroll > mx {
+            c.radical_scroll = mx;
+            clamped = true;
+        }
         c.radical_max_scroll = mx;
         c.radical_content_h = content_h;
         c.radical_viewport_top = clip_top;
@@ -1574,20 +1602,37 @@ mod gui {
         const SIF_RANGE: u32 = 1;
         const SIF_PAGE: u32 = 2;
         const SIF_POS: u32 = 4;
+        const SIF_DISABLENOSCROLL: u32 = 8; // fix93：内容不够长时也保留滚动条占位，避免布局跳动
         const SB_VERT: i32 = 1;
         let si = ScrollInfo {
             cb_size: std::mem::size_of::<ScrollInfo>() as u32,
-            f_mask: SIF_RANGE | SIF_PAGE | SIF_POS,
+            f_mask: SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL,
             n_min: 0,
-            n_max: c.radical_max_scroll,
+            // fix93：nMax 是"总内容高度"（Windows 可滚最大位置 = nMax - nPage + 1），
+            // 之前填 max_scroll 导致滑块行程偏短、拖不到底。
+            n_max: c.radical_max_scroll + viewport_h.max(1),
             n_page: viewport_h.max(1) as u32,
             n_pos: c.radical_scroll,
             n_track_pos: 0,
         };
         SetScrollInfo(hwnd as *mut core::ffi::c_void, SB_VERT, &si, 1);
+        if clamped {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(
+                Some(HWND(hwnd as *mut _)),
+                None,
+                true,
+            );
+        }
     }
 
     // ------------------------------------------------------------ 窗口过程
+
+    // fix93：分隔线拖拽需要捕获鼠标（避免直接加 Win32_UI_Input_KeyboardAndMouse feature 增加体积）
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetCapture(hwnd: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn ReleaseCapture() -> i32;
+    }
 
     unsafe extern "system" fn wnd_proc(
         hwnd: windows::Win32::Foundation::HWND,
@@ -1689,8 +1734,36 @@ mod gui {
                     _ => LRESULT(0),
                 }
             }
+            WM_PAINT => {
+                // fix93：两条分栏缝里各画一条浅灰竖线（标记可拖动分隔线），窗口其余仍走类背景
+                if !c.layout.hide_side {
+                    use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, CreateSolidBrush, DeleteObject, HGDIOBJ, PAINTSTRUCT};
+                    use windows::Win32::Foundation::{COLORREF, HWND};
+                    let mut ps = PAINTSTRUCT::default();
+                    let hdc = BeginPaint(hwnd, &mut ps);
+                    let mut rc = windows::Win32::Foundation::RECT::default();
+                    let _ = GetClientRect(hwnd, &mut rc);
+                    let w = rc.right;
+                    let line = CreateSolidBrush(COLORREF(0x00C7D1D3)); // #D3D1C7
+                    for cx in [14 + c.layout.list_w + SPLIT_GAP / 2, w - 14 - c.layout.radical_w - SPLIT_GAP / 2] {
+                        let r = windows::Win32::Foundation::RECT {
+                            left: cx - 1,
+                            top: rc.top + 6,
+                            right: cx + 1,
+                            bottom: rc.bottom - 6,
+                        };
+                        let _ = FillRect(hdc, &r, line);
+                    }
+                    let _ = DeleteObject(HGDIOBJ(line.0));
+                    let _ = EndPaint(hwnd, &ps);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             WM_SIZE => {
                 layout_widgets(c);
+                // fix93：重画主窗口（分隔线要跟着分栏宽度重新画）
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), None, true);
                 // 重画字根面板（尺寸变化，需重算内容高度）
                 if !c.layout.hide_side && c.radical_hwnd != 0 {
                     let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(HWND(c.radical_hwnd as *mut _)), None, true);
@@ -1698,7 +1771,9 @@ mod gui {
                 LRESULT(0)
             }
             WM_LBUTTONDOWN_M => {
-                // 拖动三栏分隔线：点在左栏右缘 8px 或右栏左缘 8px 内
+                // fix93：拖动三栏分隔线（左|结果、结果|字根 两条 8px 分缝）。
+                // 之前缺 SetCapture → 鼠标一移进子控件就收不到 WM_MOUSEMOVE，看起来"拖不动"；
+                // 且结果区与字根面板之间紧贴没有缝，右侧分隔线根本无法命中。
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
                 if !c.layout.hide_side {
                     use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
@@ -1707,14 +1782,16 @@ mod gui {
                     let _ = GetClientRect(HWND(c.hwnd as *mut _), &mut rc);
                     let w = rc.right;
                     let margin = 14i32;
-                    let list_right = margin + c.layout.list_w + 4;
-                    let radical_left = w - margin - c.layout.radical_w - 4;
+                    let list_right = margin + c.layout.list_w + SPLIT_GAP / 2;
+                    let radical_left = w - margin - c.layout.radical_w - SPLIT_GAP / 2;
                     if (x - list_right).abs() <= 8 {
                         c.layout.drag = 1;
+                        SetCapture(hwnd.0);
                         return LRESULT(0);
                     }
                     if (x - radical_left).abs() <= 8 {
                         c.layout.drag = 2;
+                        SetCapture(hwnd.0);
                         return LRESULT(0);
                     }
                 }
@@ -1730,13 +1807,14 @@ mod gui {
                     let _ = GetClientRect(HWND(c.hwnd as *mut _), &mut rc);
                     let w = rc.right;
                     if c.layout.drag == 1 {
-                        let nw = (x - margin - 8).clamp(150, (w - 2 * margin - 16 - 360 - 300).max(150));
+                        let nw = (x - margin - SPLIT_GAP / 2).clamp(150, (w - 2 * margin - 2 * SPLIT_GAP - 360 - 300).max(150));
                         c.layout.list_w = nw;
                     } else if c.layout.drag == 2 {
-                        let nw = (w - margin - x - 8).clamp(300, (w - 2 * margin - 16 - 360 - 150).max(300));
+                        let nw = (w - margin - x - SPLIT_GAP / 2).clamp(300, (w - 2 * margin - 2 * SPLIT_GAP - 360 - 150).max(300));
                         c.layout.radical_w = nw;
                     }
                     layout_widgets(c);
+                    let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), None, true);
                     if c.radical_hwnd != 0 {
                         let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(HWND(c.radical_hwnd as *mut _)), None, true);
                     }
@@ -1747,15 +1825,39 @@ mod gui {
             WM_LBUTTONUP_M => {
                 if c.layout.drag != 0 {
                     c.layout.drag = 0;
+                    ReleaseCapture();
                     save_geometry(c);
                     return LRESULT(0);
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
+            0x0215 /*WM_CAPTURECHANGED*/ => {
+                c.layout.drag = 0;
+                LRESULT(0)
+            }
             WM_SETCURSOR_M => {
-                // 光标显示左右调整，当在分隔线附近时
-                let cur = windows::Win32::UI::WindowsAndMessaging::GetCursor();
-                let _ = cur;
+                // fix93：光标移到分缝（含相邻控件边缘 8px）→ 显示左右调整光标
+                let ht = ((lparam.0 >> 16) & 0xFFFF) as u32;
+                if ht == 1 /*HTCLIENT*/ && !c.layout.hide_side {
+                    use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, LoadCursorW, IDC_SIZEWE, SetCursor};
+                    use windows::Win32::Foundation::{HWND, POINT};
+                    use windows::Win32::Graphics::Gdi::ScreenToClient;
+                    let mut rc = windows::Win32::Foundation::RECT::default();
+                    let _ = GetClientRect(HWND(c.hwnd as *mut _), &mut rc);
+                    let mut pt = POINT::default();
+                    if windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok() {
+                        let _ = ScreenToClient(HWND(c.hwnd as *mut _), &mut pt);
+                        let margin = 14i32;
+                        let list_right = margin + c.layout.list_w + SPLIT_GAP / 2;
+                        let radical_left = rc.right - margin - c.layout.radical_w - SPLIT_GAP / 2;
+                        if (pt.x - list_right).abs() <= 8 || (pt.x - radical_left).abs() <= 8 {
+                            if let Ok(hc) = LoadCursorW(None, IDC_SIZEWE) {
+                                let _ = SetCursor(Some(hc));
+                            }
+                            return LRESULT(1);
+                        }
+                    }
+                }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_CLOSE => {
@@ -1913,6 +2015,24 @@ mod gui {
             return;
         }
         cfg.hidden.clear();
+        // fix93：恢复全部词典 = 清 hidden + 重新扫 %APPDATA%\Rime\dicts 把被移除过的词典补回 dbs。
+        // 旧实现只清 hidden、不补 dbs：被「移除词典」拿掉的条目（实见 极点汉语词典）永远回不来。
+        if let Ok(app) = std::env::var("APPDATA") {
+            let dir = std::path::PathBuf::from(&app).join("Rime/dicts");
+            let mut all: Vec<String> = cfg.dbs.clone();
+            if let Ok(rd) = std::fs::read_dir(&dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.extension().map(|x| x.eq_ignore_ascii_case("db")).unwrap_or(false) {
+                        let s = p.to_string_lossy().to_string();
+                        if !all.iter().any(|d| norm(d) == norm(&s)) {
+                            all.push(s);
+                        }
+                    }
+                }
+            }
+            cfg.dbs = all;
+        }
         save_cfg(&cfg);
         let cfg2 = load_cfg();
         c.dbs = pick_dbs(&cfg2);
@@ -2188,29 +2308,30 @@ mod gui {
                 LRESULT(0)
             }
             WM_VSCROLL => {
+                // fix93：按 Win32 标准码处理（此前把 SB_LINEDOWN=1 当成 -40/SB_LINEUP，往下点箭头反而不动）。
+                //   SB_LINEUP=0 SB_LINEDOWN=1 SB_PAGEUP=2 SB_PAGEDOWN=3
+                //   SB_THUMBPOSITION=4 SB_THUMBTRACK=5 SB_TOP=6 SB_BOTTOM=7
                 let code = (wparam.0 & 0xFFFF) as u32;
-                let delta = match code {
-                    0 => -c.radical_scroll,           // SB_TOP
-                    6 => c.radical_max_scroll - c.radical_scroll, // SB_BOTTOM
-                    1 => -40,                          // SB_LINEUP
-                    0 => -40,
-                    3 => 40,                           // SB_LINEDOWN
-                    2 => -c.radical_viewport_bottom + c.radical_viewport_top,
-                    4 => c.radical_viewport_bottom - c.radical_viewport_top,
-                    _ => 0,
+                let page = (c.radical_viewport_bottom - c.radical_viewport_top).max(1);
+                let cur = c.radical_scroll;
+                let np = match code {
+                    0 => cur - 40,
+                    1 => cur + 40,
+                    2 => cur - page,
+                    3 => cur + page,
+                    4 | 5 => {
+                        let track = ((wparam.0 >> 16) & 0xFFFF) as i32;
+                        if c.radical_max_scroll > 0 {
+                            track * c.radical_max_scroll / 65535
+                        } else {
+                            0
+                        }
+                    }
+                    6 => 0,
+                    7 => c.radical_max_scroll,
+                    _ => cur,
                 };
-                // 简化：按标准码
-                let d = match code {
-                    1 => -40,
-                    2 => -200,
-                    3 => 40,
-                    4 => 200,
-                    6 => c.radical_max_scroll - c.radical_scroll,
-                    0 => -c.radical_scroll,
-                    _ => 0,
-                };
-                let _ = delta;
-                c.radical_scroll = (c.radical_scroll + d).clamp(0, c.radical_max_scroll.max(0));
+                c.radical_scroll = np.clamp(0, c.radical_max_scroll.max(0));
                 let _ = InvalidateRect(Some(hwnd), None, true);
                 LRESULT(0)
             }
@@ -2371,7 +2492,8 @@ mod gui {
             let mut rich = 0isize;
             // 先加载 Msftedit.dll
             let _ = windows::Win32::System::LibraryLoader::LoadLibraryW(windows::core::w!("Msftedit.dll"));
-            let ws_res = ws_child | 0x0004 /*ES_MULTILINE*/ | 0x0800 /*ES_READONLY*/ | 0x0010 /*WS_VSCROLL*/ | 0x0040 /*ES_AUTOVSCROLL*/;
+            // fix93：WS_VSCROLL 是 0x00200000（此前写成 0x0010=WS_VISIBLE，结果区没有滚动条）
+            let ws_res = ws_child | 0x0004 /*ES_MULTILINE*/ | 0x0800 /*ES_READONLY*/ | 0x0020_0000 /*WS_VSCROLL*/ | 0x0040 /*ES_AUTOVSCROLL*/;
             if let Ok(r) = CreateWindowExW(
                 windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE(0x00000200),
                 windows::core::w!("RICHEDIT50W"),
@@ -2400,13 +2522,45 @@ mod gui {
                 .unwrap_or_default();
                 rich = r.0 as isize;
             }
+            if rich != 0 {
+                // fix93：Msftedit 的 RichEdit50W 在创建时会丢掉 WS_VSCROLL（实测创建后样式=0x50000844），
+                // 这里补回样式位并 SWP_FRAMECHANGED 刷新非客户区，滚动条才会出现。
+                let hr = HWND(rich as *mut std::ffi::c_void);
+                let cur = windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(
+                    hr,
+                    windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+                ) as u32;
+                // 实测 created style=0x50000844（ws_res=0x50200844）：Msftedit 的 RichEdit50W
+                // 创建时确实吃掉了 WS_VSCROLL 位，所以必须创建后再补一次。
+                if cur & 0x0020_0000 == 0 {
+                    windows::Win32::UI::WindowsAndMessaging::SetWindowLongW(
+                        hr,
+                        windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+                        (cur | 0x0020_0000) as i32,
+                    );
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
+                        hr,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
+                            | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE
+                            | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
+                            | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE
+                            | windows::Win32::UI::WindowsAndMessaging::SWP_FRAMECHANGED,
+                    );
+                }
+            }
 
             // 字根面板（自定义类）
             let radical = CreateWindowExW(
                 windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE(0x00000200),
                 windows::core::PCWSTR(wide_z(RADICAL_CLASS).as_ptr()),
                 windows::core::w!(""),
-                windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(ws_child | 0x0020 /*WS_VSCROLL*/ | 0x0002 /*WS_TABSTOP*/),
+                // fix93：真正的 WS_VSCROLL=0x00200000、WS_TABSTOP=0x00010000（此前误写 0x0020/0x0002，滚动条不出现）
+                windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(ws_child | 0x0020_0000 /*WS_VSCROLL*/ | 0x0001_0000 /*WS_TABSTOP*/),
                 0, 0, 300, 600,
                 Some(hwnd),
                 Some(HMENU(IDC_RADICAL as *mut std::ffi::c_void)),
@@ -2512,6 +2666,13 @@ mod gui {
 }
 
 fn main() {
+    // fix93：windows_subsystem=windows 没有控制台，panic 信息落盘到 %TEMP%\dq_panic.txt 便于事后定位
+    std::panic::set_hook(Box::new(|info| {
+        let _ = std::fs::write(
+            std::env::temp_dir().join("dq_panic.txt"),
+            format!("{info}\n"),
+        );
+    }));
     if std::env::args().skip(1).any(|a| a == "--selftest") {
         std::process::exit(selftest());
     }

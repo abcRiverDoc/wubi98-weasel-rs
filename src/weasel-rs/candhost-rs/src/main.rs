@@ -1,10 +1,10 @@
-// 2026-12-09 1.0.0：release 用 GUI 子系统，避免每个宿主进程拉起 candhost64.exe
+// 2026-12-09 0.17.123：release 用 GUI 子系统，避免每个宿主进程拉起 candhost64.exe
 // 时 Windows 额外分配一个 conhost.exe（实测 explorer/WorkBuddy/微信/浏览器/任务管理器
 // 各一个，共 5 个）。借鉴 RFC 1665 / 与 WeaselServer.exe、weasel-setup 同款做法。
 // 运行时日志全部写 %TEMP%\weasel_candhost_rs.log，不依赖 stdout/stderr，故切 GUI 不影响功能。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! 五笔98候选窗渲染进程 · Rust 版进程外壳（1.0.0 起已进包，替换 C++ 静态版）。
+//! 五笔98候选窗渲染进程 · Rust 版进程外壳（0.17.84 起已进包，替换 C++ 静态版）。
 //!
 //! 目标：用 Rust 重写 C++ `candhost_main.cpp` 的**进程外壳**
 //! （DPI 感知 / 共享内存 / 事件 / ack 回执 / 闲置回收 / 宿主存活检查 /
@@ -192,8 +192,11 @@ impl Gpu {
     }
 }
 
-// fix79：wide 统一走 weasel_core::util。
-use weasel_core::util::wide;
+// fix92：这两个小工具只用到 wide() 一个帮手；为此依赖整个 weasel_core 会把
+// rusqlite/SQLite 等一并拖进产物（曾达 1.8MB）。改为本地内联，等价 weasel_core::util::wide。
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
 
 fn log(msg: &str) {
     // fix32：统一走 `%TEMP%` 追加；日志失败静默忽略。

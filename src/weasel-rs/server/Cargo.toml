@@ -12,6 +12,7 @@ crate-type = ["lib"]
 [profile.release]
 opt-level = 3
 strip = true
+trim-paths = "all"
 
 # 响应协议转义统一复用 weasel_core::ipc_wire::escape（原先只在 dev 依赖里）。
 [dependencies]

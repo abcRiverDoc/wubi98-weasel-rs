@@ -388,6 +388,8 @@ fn do_merge(args: &Args, user_dir: &Path, shared_dir: &Path) -> i32 {
 }
 
 /// 自测：临时目录里做「无码加词 → 副词库」与「合并导出」。
+/// fix92：冷函数（仅 --selftest 走到），用 1.101 稳定的 `#[optimize(size)]` 省体积。
+#[optimize(size)]
 fn selftest() -> i32 {
     let dir = std::env::temp_dir().join(format!("wubi_make_dict_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

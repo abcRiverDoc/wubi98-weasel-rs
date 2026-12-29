@@ -232,3 +232,6 @@ path = "example/yaml_check.rs"
 [profile.release]
 debug = 0
 strip = "symbols"
+# 2026-12-29 fix92（rustc 1.101 稳定）：去掉发布产物里的绝对路径（本机用户名/工程路径），
+# 也利于可复现构建。值域 none/macro/diagnostics/object/all；all 最彻底。
+trim-paths = "all"

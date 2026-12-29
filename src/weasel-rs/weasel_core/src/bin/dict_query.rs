@@ -570,6 +570,8 @@ fn render_json(opts: &Opts, results: &[DictResult]) -> String {
 
 // ---- 自测 ----
 
+/// fix92：冷函数（仅 --selftest 走到），用 1.101 稳定的 `#[optimize(size)]` 省体积。
+#[optimize(size)]
 fn selftest() -> i32 {
     let dir = std::env::temp_dir().join(format!("dict_query_selftest_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

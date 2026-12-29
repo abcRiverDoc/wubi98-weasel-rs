@@ -1,6 +1,6 @@
 [package]
 name = "weasel-server-bin"
-version = "1.0.0"
+version = "0.17.90"
 edition = "2021"
 description = "五笔98 Rust 服务端进程（完整替换 C++ WeaselServer.exe）"
 
@@ -62,3 +62,5 @@ lto = true
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+# fix92：1.101 稳定 trim-paths。
+trim-paths = "all"

@@ -53,3 +53,5 @@ opt-level = 2
 lto = true
 codegen-units = 1
 panic = "abort"
+# fix92：1.101 稳定 trim-paths，去掉二进制里的本机绝对路径指针。
+trim-paths = "all"

@@ -44,3 +44,13 @@ windows = { version = "0.62", features = [
 ] }
 # `#[implement]` 宏展开引用 `::windows_core`，必须直接依赖
 windows-core = "0.62"
+
+# 2026-12-29 fix92：本 crate 之前没有 [profile.release]（默认 cgu=16、无 LTO、带符号）。
+# 它是按键→候选的热路径 DLL（weaselx64_rs.dll / weasel_rs32.dll，还产 addword_gui
+# / weasel-carethelp），补 LTO + cgu=1 + strip + 1.101 稳定的 trim-paths。
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
+trim-paths = "all"

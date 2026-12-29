@@ -48,8 +48,11 @@ const SUPPORT_CATEGORIES: &[GUID] = &[
     GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
 ];
 
-// fix79：wide 统一走 weasel_core::util。
-use weasel_core::util::wide;
+// fix92：这两个小工具只用到 wide() 一个帮手；为此依赖整个 weasel_core 会把
+// rusqlite/SQLite 等一并拖进产物（曾达 1.8MB）。改为本地内联，等价 weasel_core::util::wide。
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
 
 fn log(msg: &str) {
     println!("register_rust_tsf: {msg}");

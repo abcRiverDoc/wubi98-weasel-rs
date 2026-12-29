@@ -631,6 +631,8 @@ fn run() -> i32 {
 }
 
 /// 自测：在临时目录建一个最小结构跑一遍 add/delete。
+/// fix92：冷函数（仅 --selftest 走到），用 1.101 稳定的 `#[optimize(size)]` 省体积。
+#[optimize(size)]
 fn selftest() -> i32 {
     let dir = std::env::temp_dir().join(format!("wubi_dictmgr_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

@@ -1,5 +1,7 @@
 # 【五笔98 · 小狼毫】Rust 版输入法
 
+如果这个项目对你有帮助，欢迎扫码赞赏支持开发：
+
 <img src="assets/sponsor.jpg" width="190" align="right" alt="微信赞赏码" />
 
 基于 [中州韵输入法引擎／Rime Input Method Engine](https://rime.im) 等开源技术，以及 [fxliang/weasel](https://github.com/fxliang/weasel) 小狼毫前端的 Rust 化改造。

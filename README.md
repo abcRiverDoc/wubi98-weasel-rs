@@ -1,5 +1,7 @@
 # 【五笔98 · 小狼毫】Rust 版输入法
 
+<img src="assets/sponsor.jpg" width="190" align="right" alt="微信赞赏码" />
+
 基于 [中州韵输入法引擎／Rime Input Method Engine](https://rime.im) 等开源技术，以及 [fxliang/weasel](https://github.com/fxliang/weasel) 小狼毫前端的 Rust 化改造。
 
 内置 **标准 98 五笔词库**（98五笔小组 `yanhuacuo/98wubi-tables`，GB18030-27533 标准 27,533 字全码，官方已声明无版权问题），不含任何私人词库、个人输入历史或论坛语料；**不分发任何有版权限制的释义词典**。
@@ -292,7 +294,7 @@ AI 版安装包附带本地 llama.cpp 运行时（**需自行准备兼容的 GGU
 
 本品适用于 Windows 8.1 ~ Windows 11（32 位 / 64 位）。
 
-1. 从 [Releases v0.1.0](https://github.com/abcRiverDoc/wubi98-weasel-rs/releases/tag/v0.1.0) 下载安装包：
+1. 从 [Releases 最新版](https://github.com/abcRiverDoc/wubi98-weasel-rs/releases/latest) 下载安装包：
    * `wubi98-weasel-ai.exe` —— 含本地 AI 补全运行时（需自行准备兼容的 GGUF 模型）
    * `wubi98-weasel-noai.exe` —— 纯五笔与联想，体积更小
 2. 双击安装，按提示完成注册；首次安装会显示「安装选项」对话框。
